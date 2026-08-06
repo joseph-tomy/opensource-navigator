@@ -10,6 +10,9 @@ SUPPORTED_LANGUAGES = [
     ".py",
     ".js",
     ".ts",
-    ".java"
+    ".java",
+    ".go",
+    ".php",
+    ".rb"
 ]
 REPOSITORIES_DIR.mkdir(exist_ok=True)

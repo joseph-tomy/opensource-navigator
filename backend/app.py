@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from routers.repository import router as repository_router
 from routers.issue import router as issue_router
@@ -10,11 +11,21 @@ app = FastAPI(
     description="AI-powered repository analysis platform."
 )
 
+# Enable CORS for frontend integration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 @app.get("/")
 def home():
     return {
-        "message": "OpenSource Navigator API"
+        "message": "OpenSource Navigator API",
+        "version": "1.0.0"
     }
 
 
