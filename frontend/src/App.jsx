@@ -20,7 +20,7 @@ const API_BASE_URL = 'http://localhost:8000';
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
   const [apiConnected, setApiConnected] = useState(false);
-  const [repoPath, setRepoPath] = useState('.');
+  const [repoPath, setRepoPath] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -43,11 +43,13 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
+      const targetPath = repoPath.trim() || '.';
       const res = await fetch(`${API_BASE_URL}/repository/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repo_path: repoPath })
+        body: JSON.stringify({ repo_path: targetPath })
       });
+
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || `API Error ${res.status}: ${res.statusText}`);
@@ -80,10 +82,11 @@ export default function App() {
             <Compass size={24} />
           </div>
           <div>
-            <h1 className="brand-title">OpenSource Navigator</h1>
+            <h1 className="brand-title">Code Radar</h1>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              AI-Powered Multi-Language Repository Navigator & Graph Intelligence Platform
+              AI-Powered Multi-Language Repository Radar & Graph Intelligence Platform
             </p>
+
           </div>
         </div>
 
