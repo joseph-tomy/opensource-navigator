@@ -38,23 +38,23 @@ Supports semantic code search over indexed code chunks
 
 Code Radar is organized into five major modules:
 
-1. 📊 Repository Overview
+📊 Repository Overview
 
 Provides high-level statistics about the analyzed repository, including source files, classes and interfaces, functions and methods, language distribution, complexity metrics, local dependencies, Knowledge Graph nodes and edges, and circular dependency detection.
 
-2. 📁 File Explorer
+📁 File Explorer
 
 Provides a structured view of the repository and allows developers to inspect individual files and their extracted code structure, including the repository tree, classes, interfaces, functions, methods, imports, and file metadata.
 
-3. 🕸️ Repository Graph
+🕸️ Repository Graph
 
 Visualizes the analyzed repository as a directed Knowledge Graph. Users can inspect relationships such as IMPORTS, CALLS, DEPENDS_ON, CONTAINS, and DEFINES, filter relationship types, and inspect incoming and outgoing connections for selected nodes.
 
-4. 💥 Dependency & Impact View
+💥 Dependency & Impact View
 
 Calculates the potential impact of modifying a selected repository file. The module displays outgoing dependencies, incoming dependents, potentially affected components, dependency depth, and blast radius.
 
-5. 🤖 AI Vector Search (FAISS)
+🤖 AI Vector Search (FAISS)
 
 Provides semantic code search using vector similarity and the project's hybrid ranking pipeline. The search combines semantic relevance, existing structural/AST relevance, and graph relevance, allowing users to search using natural-language descriptions rather than relying only on exact symbol names.
 
@@ -112,112 +112,87 @@ The parsers convert language-specific source structures into a common Intermedia
 
 🏗️ System Architecture
 
-                         ┌──────────────────────┐
-                         │ GitHub / Local Repo  │
-                         └──────────┬───────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Repository Scanner   │
-                         └──────────┬───────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Language Detection   │
-                         └──────────┬───────────┘
-                                    │
-             ┌──────────────────────┼──────────────────────┐
-             │          │           │          │            │
-             ▼          ▼           ▼          ▼            ▼
-          Python    JavaScript   TypeScript   Java      Go/PHP/Ruby
-          Parser      Parser      Parser     Parser       Parsers
-             │          │           │          │            │
-             └──────────┴───────────┴──────────┴────────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Intermediate         │
-                         │ Representation (IR)  │
-                         └──────────┬───────────┘
-                                    │
-              ┌─────────────────────┼─────────────────────┐
-              │                     │                     │
-              ▼                     ▼                     ▼
-       Import Analyzer      Dependency Resolver     Complexity
-                                                        Analyzer
-              │                     │                     │
-              └─────────────────────┼─────────────────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Issue Analyzer       │
-                         └──────────┬───────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Repository Knowledge │
-                         │ Graph                │
-                         └──────────┬───────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ Graph Algorithms      │
-                         └──────────┬───────────┘
-                                    │
-                       ┌────────────┴────────────┐
-                       │                         │
-                       ▼                         ▼
-                Repository Analysis       Semantic Search
-                                                 │
-                                                 ▼
-                                           Code Chunks
-                                                 │
-                                                 ▼
-                                           Embeddings
-                                                 │
-                                                 ▼
-                                                FAISS
-                       │                         │
-                       └────────────┬────────────┘
-                                    ▼
-                         ┌──────────────────────┐
-                         │ FastAPI Backend      │
-                         └──────────┬───────────┘
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │ React Dashboard      │
-                         └──────────────────────┘
+                     ┌──────────────────────┐
+                     │ GitHub / Local Repo  │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Repository Scanner   │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Language Detection   │
+                     └──────────┬───────────┘
+                                │
+         ┌──────────────────────┼──────────────────────┐
+         │          │           │          │            │
+         ▼          ▼           ▼          ▼            ▼
+      Python    JavaScript   TypeScript   Java      Go/PHP/Ruby
+      Parser      Parser      Parser     Parser       Parsers
+         │          │           │          │            │
+         └──────────┴───────────┴──────────┴────────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Intermediate         │
+                     │ Representation (IR)  │
+                     └──────────┬───────────┘
+                                │
+          ┌─────────────────────┼─────────────────────┐
+          │                     │                     │
+          ▼                     ▼                     ▼
+   Import Analyzer      Dependency Resolver     Complexity
+                                                    Analyzer
+          │                     │                     │
+          └─────────────────────┼─────────────────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Issue Analyzer       │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Repository Knowledge │
+                     │ Graph                │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ Graph Algorithms      │
+                     └──────────┬───────────┘
+                                │
+                   ┌────────────┴────────────┐
+                   │                         │
+                   ▼                         ▼
+            Repository Analysis       Semantic Search
+                                             │
+                                             ▼
+                                       Code Chunks
+                                             │
+                                             ▼
+                                       Embeddings
+                                             │
+                                             ▼
+                                            FAISS
+                   │                         │
+                   └────────────┬────────────┘
+                                ▼
+                     ┌──────────────────────┐
+                     │ FastAPI Backend      │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │ React Dashboard      │
+                     └──────────────────────┘
+
 
 🔄 Repository Analysis Pipeline
 
-Repository
-↓
-Scan
-↓
-Detect Language
-↓
-Parse Source Files
-↓
-Generate Intermediate Representation
-↓
-Import Analysis
-↓
-Dependency Resolution
-↓
-Complexity Analysis
-↓
-Issue Analysis
-↓
-Build Repository Knowledge Graph
-↓
-Run Graph Algorithms
-↓
-Ranking / Search
-↓
-FastAPI
-↓
-React Dashboard
+Repository ↓ Scan ↓ Detect Language ↓ Parse Source Files ↓ Generate Intermediate Representation ↓ Import Analysis ↓ Dependency Resolution ↓ Complexity Analysis ↓ Issue Analysis ↓ Build Repository Knowledge Graph ↓ Run Graph Algorithms ↓ Ranking / Search ↓ FastAPI ↓ React Dashboard
 
 📁 Repository and Folder Handling
 
@@ -225,24 +200,7 @@ The repository scanner recursively searches through nested directories.
 
 Example:
 
-repository/
-│
-├── app.py
-│
-├── auth/
-│ ├── login.py
-│ └── models.py
-│
-├── services/
-│ ├── user/
-│ │ ├── service.py
-│ │ └── validator.py
-│ │
-│ └── database/
-│ └── connection.py
-│
-└── tests/
-└── test_auth.py
+repository/ │ ├── app.py │ ├── auth/ │ ├── login.py │ └── models.py │ ├── services/ │ ├── user/ │ │ ├── service.py │ │ └── validator.py │ │ │ └── database/ │ └── connection.py │ └── tests/ └── test_auth.py
 
 Relative file paths are retained so that files with identical names in different folders remain distinguishable.
 
@@ -252,20 +210,7 @@ Different programming languages have different syntax and AST structures.
 
 Code Radar converts language-specific parser results into a common Intermediate Representation.
 
-Python AST ───────────┐
-Java AST ─────────────┤
-JavaScript AST ───────┤
-TypeScript AST ───────┤
-Go AST ───────────────┤
-PHP AST ──────────────┤
-Ruby AST ─────────────┤
-▼
-Intermediate
-Representation
-│
-┌─────────────┼─────────────┐
-▼ ▼ ▼
-Analyzers Graph Ranking
+Python AST ───────────┐ Java AST ─────────────┤ JavaScript AST ───────┤ TypeScript AST ───────┤ Go AST ───────────────┤ PHP AST ──────────────┤ Ruby AST ─────────────┤ ▼ Intermediate Representation │ ┌─────────────┼─────────────┐ ▼ ▼ ▼ Analyzers Graph Ranking
 
 The IR can represent concepts such as:
 
@@ -301,11 +246,7 @@ Distinguishes local repository dependencies from external modules.
 
 Example:
 
-auth.py
-│
-├── models.py → Local
-├── database.py → Local
-└── requests → External
+auth.py │ ├── models.py → Local ├── database.py → Local └── requests → External
 
 Complexity Analysis
 
@@ -319,32 +260,24 @@ Analyzes issue descriptions and helps identify potentially relevant repository e
 
 The Repository Knowledge Graph represents relationships between repository components.
 
-                 ┌──────────┐
-                 │  app.py  │
-                 └────┬─────┘
-                      │
-                  IMPORTS
-                      │
-          ┌───────────┴───────────┐
-          ▼                       ▼
-     ┌──────────┐           ┌──────────┐
-     │ auth.py  │           │ api.py   │
-     └────┬─────┘           └──────────┘
-          │
-      DEPENDS_ON
-          │
-          ▼
+             ┌──────────┐
+             │  app.py  │
+             └────┬─────┘
+                  │
+              IMPORTS
+                  │
+      ┌───────────┴───────────┐
+      ▼                       ▼
+ ┌──────────┐           ┌──────────┐
+ │ auth.py  │           │ api.py   │
+ └────┬─────┘           └──────────┘
+      │
+  DEPENDS_ON
+      │
+      ▼
 
-┌──────────────┐
-│ database.py │
-└──────┬───────┘
-│
-USES
-│
-▼
-┌──────────┐
-│ models.py│
-└──────────┘
+
+┌──────────────┐ │ database.py │ └──────┬───────┘ │ USES │ ▼ ┌──────────┐ │ models.py│ └──────────┘
 
 Possible graph entities include:
 
@@ -392,15 +325,7 @@ Impact analysis
 
 Semantic search allows users to search for code using natural-language descriptions instead of requiring exact symbol names.
 
-Code
-↓
-Code Chunk
-↓
-Embedding Model
-↓
-Vector
-↓
-FAISS
+Code ↓ Code Chunk ↓ Embedding Model ↓ Vector ↓ FAISS
 
 Example query:
 
@@ -408,14 +333,11 @@ Where is password reset implemented?
 
 Example results:
 
-1. auth/password_service.py
-   reset_password()
+auth/password_service.py reset_password()
 
-2. auth/controller.py
-   reset_password_request()
+auth/controller.py reset_password_request()
 
-3. user/repository.py
-   update_password()
+user/repository.py update_password()
 
 🏆 Ranking
 
@@ -423,63 +345,17 @@ The ranking layer prioritizes potentially relevant repository elements.
 
 Conceptually:
 
-Semantic Relevance +
-AST / Code Structure +
-Graph Relationships
-↓
-Final Ranking
+Semantic Relevance + AST / Code Structure + Graph Relationships ↓ Final Ranking
 
 If explicit weights are implemented, document the actual values used by the current ranking engine.
 
 🧱 Backend Architecture
 
-backend/
-│
-├── analyzers/
-│ ├── ast_parser.py
-│ ├── file_scanner.py
-│ ├── import_analyzer.py
-│ ├── dependency_resolver.py
-│ ├── complexity_analyzer.py
-│ ├── issue_analyzer.py
-│ └── language_detector.py
-│
-├── embeddings/
-│ └── embedding_service.py
-│
-├── ir/
-│ ├── models.py
-│ ├── validators.py
-│ └── converter.py
-│
-├── models/
-├── ranking/
-├── repositories/
-├── routers/
-├── schemas/
-│
-├── services/
-│ ├── github_service.py
-│ ├── repo_service.py
-│ └── analysis_service.py
-│
-├── config.py
-├── app.py
-└── requirements.txt
+backend/ │ ├── analyzers/ │ ├── ast_parser.py │ ├── file_scanner.py │ ├── import_analyzer.py │ ├── dependency_resolver.py │ ├── complexity_analyzer.py │ ├── issue_analyzer.py │ └── language_detector.py │ ├── embeddings/ │ └── embedding_service.py │ ├── ir/ │ ├── models.py │ ├── validators.py │ └── converter.py │ ├── models/ ├── ranking/ ├── repositories/ ├── routers/ ├── schemas/ │ ├── services/ │ ├── github_service.py │ ├── repo_service.py │ └── analysis_service.py │ ├── config.py ├── app.py └── requirements.txt
 
 🎨 Frontend Architecture
 
-React Application
-│
-├── Repository Dashboard
-├── File Explorer
-├── Repository Graph
-├── Dependency Analysis
-├── Impact Analysis
-└── Semantic Search
-│
-▼
-FastAPI
+React Application │ ├── Repository Dashboard ├── File Explorer ├── Repository Graph ├── Dependency Analysis ├── Impact Analysis └── Semantic Search │ ▼ FastAPI
 
 🛠️ Tech Stack
 
@@ -523,13 +399,11 @@ npm
 
 Clone the Repository
 
-git clone https://github.com/your-username/code-redar.git
-cd code-redar
+git clone https://github.com/your-username/code-radar.git cd code-redar
 
 Backend Setup
 
-cd backend
-python -m venv venv
+cd backend python -m venv venv
 
 Windows
 
@@ -559,9 +433,7 @@ http://localhost:8000/docs
 
 Open a second terminal:
 
-cd frontend
-npm install
-npm run dev
+cd frontend npm install npm run dev
 
 The frontend dashboard runs at:
 
@@ -615,104 +487,79 @@ Keep an endpoint in this table only if it is implemented and working in the curr
 
 🔎 Example Workflow
 
-1. Provide a GitHub/local repository
-   ↓
-2. Repository is scanned
-   ↓
-3. Languages are detected
-   ↓
-4. Source files are parsed
-   ↓
-5. Parsed data is converted into IR
-   ↓
-6. Dependencies and complexity are analyzed
-   ↓
-7. Repository Knowledge Graph is constructed
-   ↓
-8. Graph algorithms analyze relationships
-   ↓
-9. Results are exposed through FastAPI
-   ↓
-10. React dashboard visualizes the results
+Provide a GitHub/local repository ↓
+
+Repository is scanned ↓
+
+Languages are detected ↓
+
+Source files are parsed ↓
+
+Parsed data is converted into IR ↓
+
+Dependencies and complexity are analyzed ↓
+
+Repository Knowledge Graph is constructed ↓
+
+Graph algorithms analyze relationships ↓
+
+Results are exposed through FastAPI ↓
+
+React dashboard visualizes the results
 
 🧪 Testing & Verification
 
 Run Backend Unit Tests
 
-cd backend
-python -m unittest discover -p "test\_\*.py"
+cd backend python -m unittest discover -p "test_*.py"
 
 Build Production Frontend Bundle
 
-cd frontend
-npm run build
+cd frontend npm run build
 
 📸 Application Screenshots
 
 The following screenshots correspond directly to the five core modulesavailable in the Code Radar dashboard.
 
-1. 📊 Repository Overview
+📊 Repository Overview
 
 The overview presents repository-level statistics, language distribution,complexity information, dependency counts, and Knowledge Graph statistics.
 
 Markdown used:
 
-![Code Radar Repository Overview](docs/images/repository-overview.png)
-
-2. 📁 File Explorer
+📁 File Explorer
 
 The File Explorer displays the repository tree and the structural elementsdetected inside the selected source file.
 
 Markdown used:
 
-![Code Radar File Explorer](docs/images/file-explorer.png)
-
-3. 🕸️ Repository Knowledge Graph
+🕸️ Repository Knowledge Graph
 
 The Knowledge Graph visualizes relationships between repository componentsand supports relationship filtering and connection inspection.
 
 Markdown used:
 
-![Code Radar Repository Knowledge Graph](docs/images/repository-graph.png)
-
-4. 💥 Dependency & Impact View
+💥 Dependency & Impact View
 
 The Impact View identifies dependencies, dependents, and potentiallyaffected components when a repository file is changed.
 
 Markdown used:
 
-![Code Radar Dependency and Impact Analysis](docs/images/impact-analysis.png)
-
-5. 🤖 AI Vector Search (FAISS)
+🤖 AI Vector Search (FAISS)
 
 The AI Vector Search module provides semantic retrieval and hybrid rankingusing semantic, structural, and graph-related signals.
 
 Markdown used:
 
-![Code Radar AI Vector Search](docs/images/vector-search.png)
-
 📁 Required Screenshot Folder
 
 Your repository should contain:
 
-Code-Radar/
-│
-├── docs/
-│ └── images/
-│ ├── repository-overview.png
-│ ├── file-explorer.png
-│ ├── repository-graph.png
-│ ├── impact-analysis.png
-│ └── vector-search.png
-│
-├── backend/
-├── frontend/
-├── LICENSE
-└── README.md
+Code-Radar/ │ ├── docs/ │ └── images/ │ ├── repository-overview.png │ ├── file-explore.png │ ├── repository-graph.png │ ├── impact-analysis.png │ └── vector-search.png │ ├── backend/ ├── frontend/ ├── LICENSE └── README.md
 
 GitHub will automatically render the images when the paths in theMarkdown point to these files relative to README.md.
 
-⚠️ Limitations
+⚠️ Limitations
 
 Static analysis cannot identify every runtime dependency.
 
@@ -830,14 +677,40 @@ Code Radar provides a structured way to understand unfamiliar software repositor
 
 The core architecture combines:
 
-Multi-Language Parsing +
-Intermediate Representation +
-Static Analysis +
-Dependency Analysis +
-Repository Knowledge Graph +
-Graph Algorithms +
-Semantic Code Search +
-FastAPI +
-React
+Multi-Language Parsing + Intermediate Representation + Static Analysis + Dependency Analysis + Repository Knowledge Graph + Graph Algorithms + Semantic Code Search + FastAPI + React
 
 The goal is to reduce the time developers spend manually navigating large and unfamiliar codebases and provide a unified interface for repository understanding and code discovery.
+
+📸 Application Screenshots
+
+The following screenshots correspond directly to the five core modulesavailable in the Code Radar dashboard.
+
+1. 📊 Repository Overview
+
+
+
+The overview presents repository-level statistics, language distribution,complexity information, dependency counts, and Knowledge Graph statistics.
+
+2. 📁 File Explorer
+
+
+
+The File Explorer displays the repository tree and the structural elementsdetected inside the selected source file.
+
+3. 🕸️ Repository Knowledge Graph
+
+
+
+The Knowledge Graph visualizes relationships between repository componentsand supports relationship filtering and connection inspection.
+
+4. 💥 Dependency & Impact View
+
+
+
+The Impact View identifies dependencies, dependents, and potentially affectedcomponents when a repository file is changed.
+
+5. 🤖 AI Vector Search (FAISS)
+
+
+
+The AI Vector Search module provides semantic retrieval and hybrid rankingusing semantic, structural, and graph-related signals.
