@@ -1,9 +1,24 @@
-from fastapi import APIRouter
+"""
+routers/repository.py
 
-from schemas.request import RepositoryRequest, IssueRequest
-from services.github_service import clone_repository
-from services.repo_service import analyze_repository
-from graph import build_repository_graph
+FastAPI router exposing repository analysis, graph, dependency, impact, chunks, and statistics endpoints.
+"""
+
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Query
+
+from graph.graph_serializer import graph_to_dict
+from schemas.request import IssueRequest, RepositoryRequest
+from services.analysis_service import (
+    AnalysisPipelineError,
+    get_cached_graph,
+    get_file_dependencies_data,
+    get_file_impact_data,
+    get_repository_code_chunks,
+    get_repository_files,
+    get_repository_statistics_data,
+    run_repository_analysis,
+)
 
 router = APIRouter(
     prefix="/repository",
@@ -13,12 +28,151 @@ router = APIRouter(
 
 @router.post("/analyze")
 def analyze_repository_route(request: RepositoryRequest):
-    path = clone_repository(request.repo_url)
-    report = analyze_repository(path)
-    return report
+    """
+    Analyze a repository (local directory or GitHub URL).
+    Executes scanning, multi-language parsing, IR, static analysis, and Knowledge Graph creation.
+    """
+    target_path = request.repo_url or request.repo_path
+    if not target_path:
+        raise HTTPException(status_code=400, detail="Either 'repo_url' or 'repo_path' must be provided.")
+
+    try:
+        result = run_repository_analysis(target_path, issue_description=request.issue)
+        return result.to_dict()
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal pipeline error: {str(e)}")
+
+
+@router.get("/{id}/files")
+def get_repository_files_route(id: str):
+    """
+    Get all parsed files and symbol metadata for an analyzed repository.
+    """
+    try:
+        files = get_repository_files(id)
+        return {"repository_id": id, "total_files": len(files), "files": files}
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/graph")
+def get_repository_graph_route(
+    id: str,
+    format: Optional[str] = Query("standard", description="Format: 'standard', 'react_flow', or 'cytoscape'"),
+):
+    """
+    Get the Repository Knowledge Graph representation.
+    """
+    graph = get_cached_graph(id)
+    if not graph:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Repository graph for '{id}' not found. Run POST /repository/analyze first.",
+        )
+
+    try:
+        format_type = format if format in ("standard", "react_flow", "cytoscape") else "standard"
+        return graph_to_dict(graph, format_type=format_type)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/graph")
-def repository_graph_route(request: IssueRequest):
-    graph = build_repository_graph(request.repo_path)
-    return graph.to_dict()
+def post_repository_graph_legacy_route(request: IssueRequest):
+    """Legacy POST endpoint to analyze repo and return graph dict directly."""
+    try:
+        result = run_repository_analysis(request.repo_path, issue_description=request.issue)
+        return result.graph or {}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/dependencies/{file_path:path}")
+def get_file_dependencies_route(id: str, file_path: str):
+    """
+    Get direct dependencies and dependents for a specific file or symbol in an analyzed repository.
+    """
+    try:
+        return get_file_dependencies_data(id, file_path)
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/impact/{file_path:path}")
+def get_file_impact_route(
+    id: str,
+    file_path: str,
+    max_depth: int = Query(3, description="Maximum reverse impact traversal depth"),
+):
+    """
+    Get change impact / blast radius analysis for a specific file or symbol.
+    """
+    try:
+        return get_file_impact_data(id, file_path, max_depth=max_depth)
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/statistics")
+def get_repository_statistics_route(id: str):
+    """
+    Get overall repository and graph statistics.
+    """
+    try:
+        return get_repository_statistics_data(id)
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/chunks")
+def get_repository_code_chunks_route(id: str):
+    """
+    Get symbol-aware code chunks (Class, Method, Function, Interface) extracted from RepositoryIR.
+    """
+    try:
+        chunks = get_repository_code_chunks(id)
+        return {"repository_id": id, "total_chunks": len(chunks), "chunks": chunks}
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/search")
+@router.post("/{id}/search")
+def search_repository_vector_route(
+    id: str,
+    q: Optional[str] = Query(None, description="Natural language query string"),
+    query: Optional[str] = Query(None, description="Alternative query string parameter"),
+    top_k: int = Query(5, description="Number of top similar code chunks to return"),
+):
+    """
+    Perform AI-powered vector search using FAISS and SentenceTransformers (Cosine Similarity).
+    """
+    search_term = q or query or ""
+    if not search_term.strip():
+        raise HTTPException(status_code=400, detail="Query parameter 'q' or 'query' must be provided.")
+
+    try:
+        from services.analysis_service import search_repository_code
+        results = search_repository_code(id, query=search_term, top_k=top_k)
+        return {
+            "repository_id": id,
+            "query": search_term,
+            "total_results": len(results),
+            "results": results,
+        }
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

@@ -5,6 +5,7 @@ Constructs a RepositoryGraph from a RepositoryIR Intermediate Representation.
 
 Populates nodes (Repository, File, Class, Interface, Function, Method, Variable, Import)
 and relationship edges (CONTAINS, DECLARES, IMPORTS, INHERITS, IMPLEMENTS, CALLS, DEPENDS_ON).
+Handles dot-notation Python/Java module path resolutions to connect cross-file dependencies accurately.
 """
 
 import hashlib
@@ -89,7 +90,12 @@ class GraphBuilder:
         )
         self._add_node_if_absent(repo_node)
 
-        file_map: Dict[str, FileIR] = {f.relative_path: f for f in repo_ir.files}
+        # Build fast lookup tables for file resolution
+        file_map_by_rel_path: Dict[str, FileIR] = {f.relative_path: f for f in repo_ir.files}
+        file_map_by_stem: Dict[str, List[FileIR]] = {}
+        for f in repo_ir.files:
+            stem = Path(f.relative_path).stem
+            file_map_by_stem.setdefault(stem, []).append(f)
 
         # PASS 1: Add ALL Nodes first
         for file_ir in repo_ir.files:
@@ -166,7 +172,7 @@ class GraphBuilder:
                 )
                 self._add_node_if_absent(fn_node)
 
-        # PASS 2: Add Edges
+        # PASS 2: Add Edges with robust dot-notation module matching
         for file_ir in repo_ir.files:
             # Repository CONTAINS File
             self._add_edge_if_absent(
@@ -189,23 +195,48 @@ class GraphBuilder:
                     )
                 )
 
-                target_rel = imp.module
-                target_stem = Path(imp.module).stem
-                target_file_id: Optional[str] = None
+                # Resolve local file target for dot-notation import strings (e.g. evaluation.metrics -> evaluation/metrics.py)
+                mod_str = imp.module.strip()
+                mod_as_path = mod_str.replace(".", "/")
 
-                if target_rel in file_map:
-                    target_file_id = file_map[target_rel].id
-                else:
-                    for f_rel, f_obj in file_map.items():
-                        if Path(f_rel).stem == target_stem:
-                            target_file_id = f_obj.id
-                            break
+                possible_keys = [
+                    mod_str,
+                    mod_as_path,
+                    f"{mod_as_path}.py",
+                    f"{mod_as_path}.js",
+                    f"{mod_as_path}.ts",
+                    f"{mod_as_path}/index.js",
+                    f"{mod_as_path}/index.ts",
+                    f"{mod_as_path}/__init__.py",
+                ]
+
+                target_file_id: Optional[str] = None
+                for key in possible_keys:
+                    if key in file_map_by_rel_path:
+                        target_file_id = file_map_by_rel_path[key].id
+                        break
+
+                # Fallback: match by filename stem
+                if not target_file_id:
+                    stem = Path(mod_as_path).name
+                    if stem in file_map_by_stem:
+                        target_file_id = file_map_by_stem[stem][0].id
 
                 if target_file_id and target_file_id != file_ir.id:
+                    # File IMPORTS target file
                     self._add_edge_if_absent(
                         GraphEdge(
                             id=f"edge_{file_ir.id}_imports_{target_file_id}",
                             source=file_ir.id,
+                            target=target_file_id,
+                            relationship_type=EdgeType.IMPORTS,
+                        )
+                    )
+                    # Import node IMPORTS target file
+                    self._add_edge_if_absent(
+                        GraphEdge(
+                            id=f"edge_{imp.id}_imports_{target_file_id}",
+                            source=imp.id,
                             target=target_file_id,
                             relationship_type=EdgeType.IMPORTS,
                         )

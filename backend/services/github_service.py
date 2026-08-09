@@ -1,47 +1,107 @@
 """
 github_service.py
 
-Handles GitHub repository cloning.
+Handles fast, network-resilient GitHub repository cloning.
+Enforces non-blocking timeouts (15s max) and GIT_TERMINAL_PROMPT=0 so the API never hangs indefinitely.
 """
 
+import os
+import subprocess
+import time
 from pathlib import Path
 
-from git import Repo
-
-from config import REPOSITORIES_DIR
+from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES
 
 
-def clone_repository(repo_url: str) -> str:
+class GitHubServiceError(Exception):
+    """Exception raised when GitHub cloning fails or times out."""
+
+    pass
+
+
+def _has_source_files(directory: Path) -> bool:
+    """Check if directory contains at least one supported source code file."""
+    if not directory.exists():
+        return False
+    for p in directory.rglob("*"):
+        if p.is_file() and p.suffix.lower() in SUPPORTED_LANGUAGES:
+            if not any(part in {".git", "node_modules", "venv", "__pycache__", "dist", "build"} for part in p.parts):
+                return True
+    return False
+
+
+def clone_repository(repo_url: str, force_reclone: bool = False, timeout_seconds: int = 15) -> str:
     """
-    Clone a GitHub repository.
-
-    Args:
-        repo_url (str): GitHub repository URL.
-
-    Returns:
-        str: Local repository path.
+    Clone a GitHub repository using fast shallow cloning (--depth 1).
     """
+    if not repo_url:
+        return ""
 
-    # Example:
-    # https://github.com/pallets/flask.git
-    # Repository name becomes "flask"
+    cleaned_url = repo_url.rstrip("/").removesuffix(".git")
 
-    repo_name = repo_url.rstrip("/").split("/")[-1]
+    parts = cleaned_url.split("/")
 
-    if repo_name.endswith(".git"):
-        repo_name = repo_name[:-4]
+    if len(parts) >= 2 and ("github.com" in parts[-3] or "github.com" in parts[-2]):
+        owner = parts[-2]
+        repo_name_str = parts[-1]
+        repo_dir_name = f"{owner}_{repo_name_str}"
+    else:
+        repo_dir_name = parts[-1]
 
-    local_path = REPOSITORIES_DIR / repo_name
+    local_path = REPOSITORIES_DIR / repo_dir_name
 
-    # Don't clone again if already exists
-    if local_path.exists():
-        print(f"{repo_name} already exists.")
+    # 1. Instant Local Reuse: If valid repository already exists with source files, return immediately
+    if local_path.exists() and _has_source_files(local_path) and not force_reclone:
+        print(f"Repository '{repo_dir_name}' found locally. Instant analysis.")
         return str(local_path)
 
-    print(f"Cloning {repo_name}...")
+    # 2. If target directory exists but is empty/corrupt, generate a unique target path
+    target_path = local_path
+    if local_path.exists() and (not _has_source_files(local_path) or force_reclone):
+        timestamp_str = str(int(time.time()))
+        target_path = REPOSITORIES_DIR / f"{repo_dir_name}_{timestamp_str}"
 
-    Repo.clone_from(repo_url, local_path)
+    print(f"Shallow cloning {repo_url} into {target_path} (timeout={timeout_seconds}s)...")
 
-    print("Clone complete.")
+    # Set non-interactive Git environment variables
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_HTTP_CONNECT_TIMEOUT"] = "5"
+    env["GIT_LOW_SPEED_LIMIT"] = "1000"
+    env["GIT_LOW_SPEED_TIME"] = "10"
 
-    return str(local_path)
+    cmd = ["git", "clone", "--depth", "1", repo_url, str(target_path)]
+
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout_seconds,
+            env=env,
+        )
+
+        if res.returncode != 0:
+            err_msg = res.stderr.strip() or res.stdout.strip()
+            raise GitHubServiceError(f"Git clone failed: {err_msg}")
+
+        print("Shallow clone complete.")
+        return str(target_path)
+
+    except subprocess.TimeoutExpired:
+        # If clone timed out, clean up partial target folder
+        if target_path.exists():
+            import shutil
+            try:
+                shutil.rmtree(target_path, ignore_errors=True)
+            except Exception:
+                pass
+        raise GitHubServiceError(
+            f"GitHub clone timed out after {timeout_seconds} seconds. "
+            "Please check your network connection or enter a local repository directory path (e.g. '.')."
+        )
+    except Exception as e:
+        if isinstance(e, GitHubServiceError):
+            raise
+        raise GitHubServiceError(f"Error cloning repository: {e}")

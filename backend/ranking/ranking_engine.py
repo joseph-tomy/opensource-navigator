@@ -1,83 +1,137 @@
 """
 ranking_engine.py
 
-Combines results from multiple analyzers
-to rank repository files.
+Combines Semantic Similarity, Existing AST Ranking, and Knowledge Graph Relevance
+into a single weighted hybrid score.
+
+Formula:
+Final Score = 0.6 * Semantic Score + 0.2 * Existing Score + 0.2 * Graph Relevance
 """
 
-from analyzers.issue_analyzer import analyze_issue
-from analyzers.dependency_resolver import resolve_dependencies
-from analyzers.complexity_analyzer import analyze_complexity
+from typing import Any, Dict, List, Optional
+from services.analysis_service import run_repository_analysis, search_repository_code
+
+
+def compute_hybrid_score(
+    semantic_score: float,
+    existing_score: float,
+    graph_relevance: float,
+    w_semantic: float = 0.6,
+    w_existing: float = 0.2,
+    w_graph: float = 0.2,
+) -> float:
+    """
+    Calculate weighted hybrid score.
+
+    Args:
+        semantic_score (float): FAISS cosine similarity (0.0 to 1.0).
+        existing_score (float): AST analyzer score (0.0 to 1.0).
+        graph_relevance (float): Knowledge graph connectivity score (0.0 to 1.0).
+        w_semantic (float): Weight for semantic similarity (default: 0.6).
+        w_existing (float): Weight for existing analyzer score (default: 0.2).
+        w_graph (float): Weight for graph relevance (default: 0.2).
+
+    Returns:
+        float: Combined score rounded to 4 decimal places.
+    """
+    final = (w_semantic * semantic_score) + (w_existing * existing_score) + (w_graph * graph_relevance)
+    return round(max(0.0, min(1.0, final)), 4)
+
+
+def rank_repository_hybrid(
+    repo_id_or_path: str,
+    query: str,
+    top_k: int = 5,
+    w_semantic: float = 0.6,
+    w_existing: float = 0.2,
+    w_graph: float = 0.2,
+) -> List[Dict[str, Any]]:
+    """
+    Rank repository files/symbols using hybrid combination of Semantic Search, Existing AST Scores, and Graph Relevance.
+
+    Args:
+        repo_id_or_path (str): Repository ID or local directory path.
+        query (str): Search query or issue description.
+        top_k (int): Number of top results to return.
+        w_semantic (float): Weight for semantic score (0.6).
+        w_existing (float): Weight for existing score (0.2).
+        w_graph (float): Weight for graph relevance (0.2).
+
+    Returns:
+        List[Dict[str, Any]]: Ranked results with detailed score breakdown.
+    """
+    if not query or not query.strip():
+        return []
+
+    # 1. Ensure repository is analyzed and cached in memory
+    analysis_result = run_repository_analysis(repo_id_or_path, issue_description=query)
+    repo_id = analysis_result.repository_id
+
+    # 2. Get FAISS Semantic Vector Search Results + Graph Context
+    semantic_results = search_repository_code(repo_id, query=query, top_k=max(top_k * 2, 10))
+
+    if not semantic_results:
+        return []
+
+    existing_ranking_map: Dict[str, float] = {}
+
+    if analysis_result.ranking:
+        max_ext_score = max((item.get("final_score", 1.0) for item in analysis_result.ranking), default=1.0)
+        for item in analysis_result.ranking:
+            f_name = item.get("file", "")
+            raw_s = item.get("final_score", 0.0)
+            existing_ranking_map[f_name] = round(raw_s / max_ext_score, 4) if max_ext_score > 0 else 0.5
+
+
+    hybrid_results: List[Dict[str, Any]] = []
+
+    for item in semantic_results:
+        f_path = item.get("file", "")
+        sem_score = item.get("similarity_score", 0.0)
+
+        # Existing Score lookup
+        ext_score = existing_ranking_map.get(f_path, 0.3)
+
+        # Graph Relevance score (based on connected imports, calls, depends_on)
+        graph_ctx = item.get("graph_context", {})
+        n_imports = len(graph_ctx.get("imports", []))
+        n_calls = len(graph_ctx.get("calls", []))
+        n_deps = len(graph_ctx.get("depends_on", []))
+        total_connections = n_imports + n_calls + n_deps
+
+        # Normalize graph relevance between 0.0 and 1.0
+        graph_rel = round(min(1.0, total_connections / 5.0), 4)
+
+        # Compute weighted hybrid score
+        final = compute_hybrid_score(
+            semantic_score=sem_score,
+            existing_score=ext_score,
+            graph_relevance=graph_rel,
+            w_semantic=w_semantic,
+            w_existing=w_existing,
+            w_graph=w_graph,
+        )
+
+        ranked_item = dict(item)
+        ranked_item["final_score"] = final
+        ranked_item["score_breakdown"] = {
+            "semantic_score": sem_score,
+            "existing_score": ext_score,
+            "graph_relevance": graph_rel,
+            "weights": {
+                "semantic": w_semantic,
+                "existing": w_existing,
+                "graph": w_graph,
+            },
+        }
+
+        hybrid_results.append(ranked_item)
+
+    # Sort by final hybrid score descending
+    hybrid_results.sort(key=lambda x: x["final_score"], reverse=True)
+    return hybrid_results[:top_k]
 
 
 def rank_repository(repo_path: str, issue: str) -> list:
-    """
-    Rank repository files for a given issue.
-
-    Args:
-        repo_path (str): Repository path.
-        issue (str): GitHub issue.
-
-    Returns:
-        list
-    """
-
-    issue_report = analyze_issue(repo_path, issue)
-    dependency_report = resolve_dependencies(repo_path)
-    complexity_report = analyze_complexity(repo_path)
-
-    ranking = []
-
-    for match in issue_report["matches"]:
-
-        file_name = match["file"]
-
-        issue_score = match["score"]
-
-        dependency_score = len(
-            dependency_report.get(
-                file_name,
-                {}
-            ).get(
-                "local_dependencies",
-                []
-            )
-        )
-
-        complexity_score = complexity_report.get(
-            file_name,
-            {}
-        ).get(
-            "functions",
-            0
-        )
-
-        final_score = (
-            issue_score * 5 +
-            dependency_score * 2 +
-            complexity_score
-        )
-
-        ranking.append({
-
-            "file": file_name,
-
-            "issue_score": issue_score,
-
-            "dependency_score": dependency_score,
-
-            "complexity_score": complexity_score,
-
-            "final_score": final_score
-
-        })
-
-    ranking.sort(
-
-        key=lambda x: x["final_score"],
-
-        reverse=True
-
-    )
-
-    return ranking
+    """Legacy backward compatibility wrapper."""
+    return rank_repository_hybrid(repo_path, issue)

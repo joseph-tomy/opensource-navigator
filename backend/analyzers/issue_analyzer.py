@@ -267,3 +267,7 @@ def analyze(repo_ir: RepositoryIR, issue_description: str) -> IssueMatchReport:
         top_matched_files=file_matches,
         top_matched_symbols=all_symbol_matches[:20],
     )
+
+
+# Alias for backwards compatibility
+analyze_issue = analyze

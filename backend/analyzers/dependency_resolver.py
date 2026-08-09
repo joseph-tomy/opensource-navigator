@@ -223,3 +223,7 @@ def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
         edges=edges,
         file_summaries=file_summaries,
     )
+
+
+# Alias for backwards compatibility
+resolve_dependencies = analyze

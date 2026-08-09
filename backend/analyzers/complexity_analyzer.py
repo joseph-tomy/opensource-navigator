@@ -218,3 +218,7 @@ def analyze(repo_ir: RepositoryIR) -> ComplexityReport:
         overall_cyclomatic_complexity=total_cyclomatic,
         file_summaries=file_summaries,
     )
+
+
+# Alias for backwards compatibility
+analyze_complexity = analyze
