@@ -161,61 +161,145 @@ def find_cycles(
     allowed_types = _normalize_edge_types(edge_types)
 
     nodes = graph.all_nodes()
+    node_ids = sorted(node.id for node in nodes)
+    node_id_set = set(node_ids)
 
-    # Pre-filter & sort each node's outgoing edges once before DFS
-    sorted_outgoing: Dict[str, List] = {}
-    for node in nodes:
-        outgoing = graph.outgoing_edges(node.id)
+    # Pre-filter & deduplicate each node's outgoing target IDs once
+    adj: Dict[str, List[str]] = {}
+    for nid in node_ids:
+        outgoing = graph.outgoing_edges(nid)
         if allowed_types is not None:
             outgoing = [
                 e for e in outgoing
                 if (e.relationship_type.value if hasattr(e.relationship_type, "value") else str(e.relationship_type)) in allowed_types
             ]
         if outgoing:
-            outgoing.sort(key=lambda e: (e.target, e.id))
-            sorted_outgoing[node.id] = outgoing
+            targets = sorted({e.target for e in outgoing if e.target in node_id_set})
+            if targets:
+                adj[nid] = targets
+
+    # Iterative Tarjan's SCC decomposition: O(V + E)
+    index_counter = 0
+    indices: Dict[str, int] = {}
+    lowlink: Dict[str, int] = {}
+    on_stack: Set[str] = set()
+    tarjan_stack: List[str] = []
+    sccs: List[List[str]] = []
+
+    for start_node in node_ids:
+        if start_node in indices:
+            continue
+        call_stack: List[tuple[str, int]] = [(start_node, 0)]
+        indices[start_node] = lowlink[start_node] = index_counter
+        index_counter += 1
+        tarjan_stack.append(start_node)
+        on_stack.add(start_node)
+
+        while call_stack:
+            v, edge_idx = call_stack[-1]
+            neighbors = adj.get(v, [])
+            if edge_idx < len(neighbors):
+                call_stack[-1] = (v, edge_idx + 1)
+                w = neighbors[edge_idx]
+                if w not in indices:
+                    indices[w] = lowlink[w] = index_counter
+                    index_counter += 1
+                    tarjan_stack.append(w)
+                    on_stack.add(w)
+                    call_stack.append((w, 0))
+                elif w in on_stack:
+                    if indices[w] < lowlink[v]:
+                        lowlink[v] = indices[w]
+            else:
+                call_stack.pop()
+                if call_stack:
+                    parent = call_stack[-1][0]
+                    if lowlink[v] < lowlink[parent]:
+                        lowlink[parent] = lowlink[v]
+                if lowlink[v] == indices[v]:
+                    scc: List[str] = []
+                    while True:
+                        w = tarjan_stack.pop()
+                        on_stack.remove(w)
+                        scc.append(w)
+                        if w == v:
+                            break
+                    if len(scc) > 1 or v in adj.get(v, []):
+                        scc.sort()
+                        sccs.append(scc)
+
+    sccs.sort(key=lambda c: c[0])
 
     discovered_cycle_tuples: Set[tuple[str, ...]] = set()
     cycle_results: List[CycleResult] = []
 
-    def _dfs_search(curr_id: str, path: List[str], visited_set: Set[str]):
-        if len(cycle_results) >= max_cycles:
-            return
-
-        for edge in sorted_outgoing.get(curr_id, []):
-            target_id = edge.target
-            if not graph.contains_node(target_id):
-                continue
-
-            if target_id in visited_set:
-                # Cycle found! Extract sub-path from target_id to curr_id
-                start_idx = path.index(target_id)
-                cycle_ids = path[start_idx:]
-                canonical_tuple = _normalize_cycle(cycle_ids)
-
-                if canonical_tuple not in discovered_cycle_tuples:
-                    discovered_cycle_tuples.add(canonical_tuple)
-                    cycle_nodes = [graph.find_node(nid) for nid in cycle_ids if graph.find_node(nid)]
-                    cycle_results.append(
-                        CycleResult(
-                            cycle_ids=cycle_ids,
-                            cycle_nodes=cycle_nodes,  # type: ignore
-                            cycle_length=len(cycle_ids),
-                        )
-                    )
-            else:
-                visited_set.add(target_id)
-                path.append(target_id)
-                _dfs_search(target_id, path, visited_set)
-                path.pop()
-                visited_set.remove(target_id)
-
-    for node in nodes:
+    # Johnson's algorithm per cyclic SCC: O((V + E)(c + 1)), bounded by max_cycles
+    for scc in sccs:
         if len(cycle_results) >= max_cycles:
             break
-        if node.id not in sorted_outgoing:
-            continue
-        _dfs_search(node.id, [node.id], {node.id})
+        for i, start_id in enumerate(scc):
+            if len(cycle_results) >= max_cycles:
+                break
+            sub_nodes = set(scc[i:])
+            sub_adj: Dict[str, List[str]] = {}
+            for nid in sub_nodes:
+                sub_targets = [t for t in adj.get(nid, []) if t in sub_nodes]
+                if sub_targets:
+                    sub_adj[nid] = sub_targets
+
+            blocked: Set[str] = set()
+            block_map: Dict[str, Set[str]] = {}
+            path: List[str] = []
+
+            def _unblock(u: str) -> None:
+                stack = [u]
+                while stack:
+                    curr = stack.pop()
+                    if curr in blocked:
+                        blocked.remove(curr)
+                        for dep in list(block_map.get(curr, ())):
+                            block_map[curr].discard(dep)
+                            if dep in blocked:
+                                stack.append(dep)
+
+            def _circuit(v: str) -> bool:
+                if len(cycle_results) >= max_cycles:
+                    return False
+                found_cycle = False
+                path.append(v)
+                blocked.add(v)
+
+                for w in sub_adj.get(v, []):
+                    if len(cycle_results) >= max_cycles:
+                        break
+                    if w == start_id:
+                        cycle_ids = list(path)
+                        canonical_tuple = _normalize_cycle(cycle_ids)
+                        if canonical_tuple not in discovered_cycle_tuples:
+                            discovered_cycle_tuples.add(canonical_tuple)
+                            cycle_nodes = [graph.find_node(nid) for nid in cycle_ids if graph.find_node(nid)]
+                            cycle_results.append(
+                                CycleResult(
+                                    cycle_ids=cycle_ids,
+                                    cycle_nodes=cycle_nodes,  # type: ignore
+                                    cycle_length=len(cycle_ids),
+                                )
+                            )
+                        found_cycle = True
+                    elif w not in blocked:
+                        if _circuit(w):
+                            found_cycle = True
+
+                if found_cycle:
+                    _unblock(v)
+                else:
+                    for w in sub_adj.get(v, []):
+                        block_map.setdefault(w, set()).add(v)
+
+                path.pop()
+                return found_cycle
+
+            _circuit(start_id)
 
     # Sort cycles deterministically by length, then initial node ID
     cycle_results.sort(key=lambda c: (c.cycle_length, c.cycle_ids))

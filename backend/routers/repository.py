@@ -11,6 +11,7 @@ from graph.graph_serializer import graph_to_dict
 from schemas.request import IssueRequest, RepositoryRequest, SearchRequest
 from services.analysis_service import (
     AnalysisPipelineError,
+    clear_all_caches,
     get_cached_graph,
     get_file_dependencies_data,
     get_file_impact_data,
@@ -45,6 +46,17 @@ def analyze_repository_route(request: RepositoryRequest):
         raise HTTPException(status_code=500, detail=f"Internal pipeline error: {str(e)}")
 
 
+@router.delete("/cache")
+def clear_repository_cache_route(
+    include_clones: bool = Query(True, description="Also delete cloned folders inside backend/repositories/"),
+):
+    """Clear in-memory analysis caches and optionally delete cloned repository directories."""
+    try:
+        return clear_all_caches(include_clones=include_clones)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/{id}/files")
 def get_repository_files_route(id: str):
     """
@@ -74,9 +86,14 @@ def get_repository_graph_route(
             detail=f"Repository graph for '{id}' not found. Run POST /repository/analyze first.",
         )
 
+    if format not in ("standard", "react_flow", "cytoscape"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid graph format '{format}'. Expected 'standard', 'react_flow', or 'cytoscape'.",
+        )
+
     try:
-        format_type = format if format in ("standard", "react_flow", "cytoscape") else "standard"
-        return graph_to_dict(graph, format_type=format_type)
+        return graph_to_dict(graph, format_type=format)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -153,6 +170,8 @@ def get_repository_code_chunks_route(id: str):
 def _execute_vector_search(id: str, search_term: str, top_k: int):
     if not search_term.strip():
         raise HTTPException(status_code=400, detail="Query parameter 'q' or 'query' must be provided.")
+    if top_k < 1:
+        raise HTTPException(status_code=400, detail="'top_k' must be a positive integer.")
 
     try:
         from services.analysis_service import search_repository_code
@@ -174,7 +193,7 @@ def search_repository_vector_get_route(
     id: str,
     q: Optional[str] = Query(None, description="Natural language query string"),
     query: Optional[str] = Query(None, description="Alternative query string parameter"),
-    top_k: int = Query(5, description="Number of top similar code chunks to return"),
+    top_k: int = Query(5, ge=1, le=50, description="Number of top similar code chunks to return"),
 ):
     """
     Perform AI-powered vector search using FAISS and SentenceTransformers (Cosine Similarity).
@@ -188,7 +207,7 @@ def search_repository_vector_post_route(
     payload: Optional[SearchRequest] = Body(None),
     q: Optional[str] = Query(None, description="Natural language query string"),
     query: Optional[str] = Query(None, description="Alternative query string parameter"),
-    top_k: int = Query(5, description="Number of top similar code chunks to return"),
+    top_k: int = Query(5, ge=1, le=50, description="Number of top similar code chunks to return"),
 ):
     """
     Perform AI-powered vector search accepting either a JSON body or query parameters.

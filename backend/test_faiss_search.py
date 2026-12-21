@@ -5,7 +5,7 @@ Unit test suite and standalone test for FAISS vector search integration.
 """
 
 import unittest
-from embeddings.embedding_service import EmbeddingService
+from embeddings.embedding_service import get_embedding_service
 from embeddings.faiss_service import FAISSService
 
 
@@ -13,7 +13,7 @@ class TestFAISSSearch(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.embedder = EmbeddingService()
+        cls.embedder = get_embedding_service()
         cls.faiss_service = FAISSService(dimension=cls.embedder.dimension())
 
         cls.chunks = [

@@ -5,6 +5,8 @@ BASE_DIR = Path(__file__).resolve().parent
 REPOSITORIES_DIR = BASE_DIR / "repositories"
 
 MAX_REPOSITORY_SIZE_MB = 500
+MAX_CACHED_REPOS = 2
+MAX_CLONED_REPOS = 2
 
 SUPPORTED_LANGUAGES = [
     ".py",

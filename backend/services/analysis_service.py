@@ -14,13 +14,15 @@ Executes:
 8. Structured Serialization & In-Memory Caching for REST API endpoints
 """
 
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 import logging
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES
+from config import MAX_CACHED_REPOS, REPOSITORIES_DIR, SUPPORTED_LANGUAGES
 from analyzers.file_scanner import scan_repository
 from analyzers.language_detector import detect_languages
 from analyzers.multi_lang_ast_parser import parse_file
@@ -43,31 +45,70 @@ from services.github_service import clone_repository
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-# In-memory storage cache for analyzed repositories
+# In-memory thread-safe LRU-bounded storage cache for analyzed repositories
+# Primary maps are keyed strictly by repository_id to avoid name collisions.
+_CACHE_LOCK = threading.RLock()
 _ANALYSIS_CACHE: Dict[str, "RepositoryAnalysisResult"] = {}
 _GRAPH_CACHE: Dict[str, RepositoryGraph] = {}
 _IR_CACHE: Dict[str, Any] = {}
 _CHUNKS_CACHE: Dict[str, List[Dict[str, Any]]] = {}
 _FAISS_CACHE: Dict[str, Any] = {}
+_NAME_TO_ID: Dict[str, str] = {}
+_PATH_TO_ID: Dict[str, str] = {}
+_CACHE_LRU: "OrderedDict[str, Tuple[str, str]]" = OrderedDict()  # repo_id -> (repo_name, abs_repo_path)
+
+
+def _resolve_cache_id_locked(repo_id_or_alias: str) -> Optional[str]:
+    """Resolve a repository ID, name, or local path to its canonical cached repository_id."""
+    if not repo_id_or_alias:
+        return None
+    if repo_id_or_alias in _ANALYSIS_CACHE or repo_id_or_alias in _IR_CACHE or repo_id_or_alias in _GRAPH_CACHE:
+        return repo_id_or_alias
+    mapped = _NAME_TO_ID.get(repo_id_or_alias) or _PATH_TO_ID.get(repo_id_or_alias)
+    if mapped:
+        return mapped
+    try:
+        resolved = str(Path(repo_id_or_alias).resolve())
+        return _PATH_TO_ID.get(resolved)
+    except Exception:
+        return None
 
 
 def _clear_repo_caches(*keys: str) -> None:
-    """Clear all derived and primary cache entries associated with the given repository keys."""
-    expanded_keys = set(k for k in keys if k)
-    for key in list(expanded_keys):
-        prev = _ANALYSIS_CACHE.get(key)
-        if prev is not None:
-            expanded_keys.add(prev.repository_id)
-            expanded_keys.add(prev.repository_name)
-            if prev.repository_path:
-                expanded_keys.add(prev.repository_path)
+    """Clear cache entries strictly for the matching canonical repository_id(s)."""
+    with _CACHE_LOCK:
+        target_ids = set()
+        for key in keys:
+            if not key:
+                continue
+            if key in _ANALYSIS_CACHE or key in _GRAPH_CACHE or key in _IR_CACHE or key in _CACHE_LRU:
+                target_ids.add(key)
 
-    for key in expanded_keys:
-        _ANALYSIS_CACHE.pop(key, None)
-        _GRAPH_CACHE.pop(key, None)
-        _IR_CACHE.pop(key, None)
-        _CHUNKS_CACHE.pop(key, None)
-        _FAISS_CACHE.pop(key, None)
+        for repo_id in target_ids:
+            meta = _CACHE_LRU.pop(repo_id, None)
+            prev = _ANALYSIS_CACHE.pop(repo_id, None)
+            _GRAPH_CACHE.pop(repo_id, None)
+            _IR_CACHE.pop(repo_id, None)
+            _CHUNKS_CACHE.pop(repo_id, None)
+            _FAISS_CACHE.pop(repo_id, None)
+
+            repo_name = (prev.repository_name if prev else None) or (meta[0] if meta else None)
+            repo_path = (prev.repository_path if prev else None) or (meta[1] if meta else None)
+            if repo_name and _NAME_TO_ID.get(repo_name) == repo_id:
+                _NAME_TO_ID.pop(repo_name, None)
+            if repo_path and _PATH_TO_ID.get(repo_path) == repo_id:
+                _PATH_TO_ID.pop(repo_path, None)
+
+
+def _evict_lru_caches() -> List[str]:
+    """Evict least-recently-used repositories from in-memory caches beyond MAX_CACHED_REPOS."""
+    evicted: List[str] = []
+    with _CACHE_LOCK:
+        while len(_CACHE_LRU) > max(1, MAX_CACHED_REPOS):
+            old_id, _ = _CACHE_LRU.popitem(last=False)
+            _clear_repo_caches(old_id)
+            evicted.append(old_id)
+    return evicted
 
 
 def _store_repo_caches(
@@ -76,14 +117,46 @@ def _store_repo_caches(
     repo_ir: Any,
     abs_repo_path: str,
 ) -> None:
-    """Atomically replace cached entries for a repository (invalidating stale derived caches)."""
-    cache_keys = {result.repository_id, result.repository_name, abs_repo_path}
-    _clear_repo_caches(*cache_keys)
+    """Atomically replace cached entries for a repository and enforce LRU eviction."""
+    with _CACHE_LOCK:
+        repo_id = result.repository_id
+        _clear_repo_caches(repo_id)
 
-    for key in cache_keys:
-        _ANALYSIS_CACHE[key] = result
-        _GRAPH_CACHE[key] = repo_graph
-        _IR_CACHE[key] = repo_ir
+        _ANALYSIS_CACHE[repo_id] = result
+        _GRAPH_CACHE[repo_id] = repo_graph
+        _IR_CACHE[repo_id] = repo_ir
+        if result.repository_name:
+            _NAME_TO_ID[result.repository_name] = repo_id
+        if abs_repo_path:
+            _PATH_TO_ID[abs_repo_path] = repo_id
+
+        _CACHE_LRU[repo_id] = (result.repository_name, abs_repo_path)
+        _CACHE_LRU.move_to_end(repo_id)
+        _evict_lru_caches()
+
+
+def clear_all_caches(include_clones: bool = False) -> Dict[str, Any]:
+    """Clear all in-memory caches and optionally remove cloned folders inside REPOSITORIES_DIR."""
+    with _CACHE_LOCK:
+        cleared_in_memory = len(_CACHE_LRU)
+        _ANALYSIS_CACHE.clear()
+        _GRAPH_CACHE.clear()
+        _IR_CACHE.clear()
+        _CHUNKS_CACHE.clear()
+        _FAISS_CACHE.clear()
+        _NAME_TO_ID.clear()
+        _PATH_TO_ID.clear()
+        _CACHE_LRU.clear()
+
+    deleted_clones: List[str] = []
+    if include_clones:
+        from services.github_service import clear_cloned_repositories
+        deleted_clones = clear_cloned_repositories()
+
+    return {
+        "cleared_cached_repositories": cleared_in_memory,
+        "deleted_cloned_directories": deleted_clones,
+    }
 
 
 
@@ -136,11 +209,12 @@ class RepositoryAnalysisResult:
 
 def is_github_url(url: str) -> bool:
     """Strictly check whether a string is a valid GitHub repository URL."""
-    if not url:
+    raw = (url or "").strip()
+    if not raw:
         return False
-    if url.startswith("git@github.com:"):
+    if raw.startswith("git@github.com:") or raw.startswith("ssh://git@github.com/"):
         return True
-    parsed = urlparse(url.strip())
+    parsed = urlparse(raw)
     return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in {"github.com", "www.github.com"}
 
 
@@ -330,14 +404,15 @@ def run_repository_analysis(
 
 
 def _lookup_cache(cache: Dict[str, Any], repo_id: str) -> Optional[Any]:
-    """Look up a cached entry by repo ID, name, or resolved local path."""
-    if repo_id in cache:
-        return cache[repo_id]
-    try:
-        resolved = str(Path(repo_id).resolve())
-        return cache.get(resolved)
-    except Exception:
-        return None
+    """Look up a cached entry by repo ID, name, or resolved local path and update LRU recency."""
+    with _CACHE_LOCK:
+        canonical_id = _resolve_cache_id_locked(repo_id)
+        if canonical_id is None:
+            return None
+        value = cache.get(canonical_id)
+        if value is not None and canonical_id in _CACHE_LRU:
+            _CACHE_LRU.move_to_end(canonical_id)
+        return value
 
 
 def get_cached_analysis(repo_id: str) -> Optional[RepositoryAnalysisResult]:
@@ -481,21 +556,15 @@ def get_repository_code_chunks(repo_id: str) -> List[Dict[str, Any]]:
 
     repo_ir = get_cached_ir(repo_id)
     if not repo_ir:
-        result = get_cached_analysis(repo_id)
-        if result:
-            repo_ir = _IR_CACHE.get(result.repository_id) or _IR_CACHE.get(result.repository_name)
-
-    if not repo_ir:
         raise AnalysisPipelineError(f"Repository '{repo_id}' not found in cache. Run POST /repository/analyze first.")
 
     from ai.code_chunk_generator import generate_code_chunks
     chunks = generate_code_chunks(repo_ir)
     chunk_dicts = [c.to_dict() for c in chunks]
 
-    _CHUNKS_CACHE[repo_ir.id] = chunk_dicts
-    _CHUNKS_CACHE[repo_ir.repository_name] = chunk_dicts
-    if repo_ir.repository_path:
-        _CHUNKS_CACHE[repo_ir.repository_path] = chunk_dicts
+    with _CACHE_LOCK:
+        if repo_ir.id in _CACHE_LRU:
+            _CHUNKS_CACHE[repo_ir.id] = chunk_dicts
 
     return chunk_dicts
 
@@ -513,7 +582,7 @@ def search_repository_code(repo_id: str, query: str, top_k: int = 5) -> List[Dic
     Returns:
         List[Dict[str, Any]]: Ranked list of matched code chunks with similarity scores and graph_context.
     """
-    if not query or not query.strip():
+    if not query or not query.strip() or top_k <= 0:
         return []
 
     from embeddings.embedding_service import get_embedding_service
@@ -537,14 +606,10 @@ def search_repository_code(repo_id: str, query: str, top_k: int = 5) -> List[Dic
         faiss_service = FAISSService(dimension=embedder.dimension())
         faiss_service.build_index(chunks_dicts, embeddings)
 
-        result = get_cached_analysis(repo_id)
-        if result:
-            _FAISS_CACHE[result.repository_id] = faiss_service
-            _FAISS_CACHE[result.repository_name] = faiss_service
-            if result.repository_path:
-                _FAISS_CACHE[result.repository_path] = faiss_service
-        else:
-            _FAISS_CACHE[repo_id] = faiss_service
+        with _CACHE_LOCK:
+            canonical_id = _resolve_cache_id_locked(repo_id)
+            if canonical_id and canonical_id in _CACHE_LRU:
+                _FAISS_CACHE[canonical_id] = faiss_service
 
     query_vector = embedder.embed(query)
     raw_results = faiss_service.search(query_vector, top_k=top_k)

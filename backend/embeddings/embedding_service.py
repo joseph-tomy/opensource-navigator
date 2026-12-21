@@ -47,7 +47,18 @@ class EmbeddingService:
         """
         try:
             self.model = SentenceTransformer(model_name, local_files_only=True)
-        except Exception:
+        except Exception as local_err:
+            err_name = type(local_err).__name__
+            err_msg = str(local_err).lower()
+            is_missing_local = (
+                isinstance(local_err, FileNotFoundError)
+                or "localentrynotfound" in err_name.lower()
+                or "cannot find" in err_msg
+                or "not found in" in err_msg
+                or "local cache" in err_msg
+            )
+            if not is_missing_local:
+                raise
             self.model = SentenceTransformer(model_name)
 
     def embed(self, text: str) -> List[float]:

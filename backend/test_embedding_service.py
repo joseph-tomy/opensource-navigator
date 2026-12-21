@@ -6,14 +6,14 @@ Tests single code embedding, batch code embedding, natural language query embedd
 """
 
 import unittest
-from embeddings.embedding_service import EmbeddingService
+from embeddings.embedding_service import get_embedding_service
 
 
 class TestEmbeddingService(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.service = EmbeddingService()
+        cls.service = get_embedding_service()
 
     def test_single_code_embedding(self):
         code = """

@@ -68,7 +68,7 @@ class FAISSService:
         Returns:
             List[Dict[str, Any]]: Ranked list of matched code chunks with similarity scores.
         """
-        if self.index.ntotal == 0 or not query_vector:
+        if self.index.ntotal == 0 or not query_vector or top_k <= 0:
             return []
 
         # Convert query vector to 2D float32 numpy array & normalize

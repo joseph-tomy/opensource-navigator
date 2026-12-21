@@ -8,15 +8,22 @@ Enforces non-blocking timeouts (15s max) and GIT_TERMINAL_PROMPT=0 so the API ne
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
-from typing import Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import urlparse
 
-from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES, is_ignored_dir
+from config import (
+    MAX_CLONED_REPOS,
+    MAX_REPOSITORY_SIZE_MB,
+    REPOSITORIES_DIR,
+    SUPPORTED_LANGUAGES,
+    is_ignored_dir,
+)
 
-_VALID_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_VALID_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class GitHubServiceError(Exception):
@@ -44,9 +51,10 @@ def _parse_github_repo_url(repo_url: str) -> Tuple[str, str, str]:
             f"Invalid GitHub URL '{raw}'. Remove spaces/backslashes — expected https://github.com/<owner>/<repo>."
         )
 
-    # Support SSH form: git@github.com:owner/repo(.git)
-    if raw.startswith("git@github.com:"):
-        ssh_path = raw[len("git@github.com:"):].strip("/")
+    # Support SSH forms: git@github.com:owner/repo(.git) and ssh://git@github.com/owner/repo(.git)
+    if raw.startswith("git@github.com:") or raw.startswith("ssh://git@github.com/"):
+        prefix = "git@github.com:" if raw.startswith("git@github.com:") else "ssh://git@github.com/"
+        ssh_path = raw[len(prefix):].strip("/")
         segments = ssh_path.split("/")
         if len(segments) < 2:
             raise GitHubServiceError(
@@ -74,6 +82,8 @@ def _parse_github_repo_url(repo_url: str) -> Tuple[str, str, str]:
     if (
         owner in {".", ".."}
         or repo_name in {".", ".."}
+        or ".." in owner
+        or ".." in repo_name
         or not _VALID_SEGMENT_RE.match(owner)
         or not _VALID_SEGMENT_RE.match(repo_name)
     ):
@@ -97,15 +107,127 @@ def _has_source_files(directory: Path) -> bool:
     return False
 
 
-def _cleanup_dir(target_path: Path, repos_root: Path) -> None:
-    """Safely remove a partial/failed clone directory inside REPOSITORIES_DIR."""
+def _force_remove_readonly(func, path, exc_info=None) -> None:
+    """Clear read-only bits (common on Windows .git pack files) and retry removal."""
     try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
+
+
+def _cleanup_dir(target_path: Path, repos_root: Path) -> bool:
+    """Safely remove a clone directory strictly inside REPOSITORIES_DIR."""
+    try:
+        if target_path.is_symlink():
+            return False
         resolved_target = target_path.resolve()
         resolved_target.relative_to(repos_root)
         if resolved_target != repos_root and resolved_target.exists():
-            shutil.rmtree(resolved_target, ignore_errors=True)
+            shutil.rmtree(resolved_target, onerror=_force_remove_readonly)
+            return not resolved_target.exists()
     except (ValueError, OSError):
         pass
+    return False
+
+
+def _dir_size_bytes(directory: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(directory):
+        for fname in files:
+            try:
+                total += os.stat(os.path.join(root, fname)).st_size
+            except OSError:
+                continue
+    return total
+
+
+def prune_cloned_repositories(
+    keep_path: Optional[Path] = None,
+    max_repos: int = MAX_CLONED_REPOS,
+    max_size_mb: int = MAX_REPOSITORY_SIZE_MB,
+) -> List[str]:
+    """
+    Evict oldest cloned directories strictly inside REPOSITORIES_DIR when count
+    exceeds `max_repos` or total size exceeds `max_size_mb`.
+    Never deletes `keep_path` or anything outside REPOSITORIES_DIR.
+    """
+    repos_root = REPOSITORIES_DIR.resolve()
+    if not repos_root.exists():
+        return []
+
+    keep_resolved = keep_path.resolve() if keep_path is not None else None
+    max_bytes = max_size_mb * 1024 * 1024
+
+    entries: List[Tuple[float, Path, int]] = []
+    for child in repos_root.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            continue
+        try:
+            resolved = child.resolve()
+            resolved.relative_to(repos_root)
+            mtime = child.stat().st_mtime
+            size = _dir_size_bytes(resolved)
+            entries.append((mtime, resolved, size))
+        except (ValueError, OSError):
+            continue
+
+    # 1. Evict oldest-first while count exceeds max_repos
+    entries.sort(key=lambda item: item[0])
+    total_size = sum(item[2] for item in entries)
+    remaining_count = len(entries)
+    remaining: List[Tuple[float, Path, int]] = []
+    removed: List[str] = []
+
+    for entry in entries:
+        _, path_obj, size = entry
+        if remaining_count > max_repos and not (keep_resolved is not None and path_obj == keep_resolved):
+            if _cleanup_dir(path_obj, repos_root):
+                removed.append(path_obj.name)
+                remaining_count -= 1
+                total_size -= size
+                continue
+        remaining.append(entry)
+
+    # 2. If total size still exceeds max_bytes, evict largest-first so one huge repo
+    #    doesn't wipe healthy smaller clones.
+    if total_size > max_bytes:
+        remaining.sort(key=lambda item: item[2], reverse=True)
+        for _, path_obj, size in remaining:
+            if total_size <= max_bytes:
+                break
+            if keep_resolved is not None and path_obj == keep_resolved:
+                continue
+            if _cleanup_dir(path_obj, repos_root):
+                removed.append(path_obj.name)
+                remaining_count -= 1
+                total_size -= size
+
+    return removed
+
+
+def clear_cloned_repositories() -> List[str]:
+    """Safely remove all cloned repositories and stray files strictly inside REPOSITORIES_DIR."""
+    repos_root = REPOSITORIES_DIR.resolve()
+    if not repos_root.exists():
+        return []
+    removed: List[str] = []
+    for child in repos_root.iterdir():
+        if child.is_symlink():
+            continue
+        if child.is_dir():
+            if _cleanup_dir(child, repos_root):
+                removed.append(child.name)
+        elif child.is_file():
+            try:
+                resolved = child.resolve()
+                resolved.relative_to(repos_root)
+                os.chmod(resolved, stat.S_IWRITE)
+                resolved.unlink()
+                removed.append(child.name)
+            except (ValueError, OSError):
+                continue
+    return removed
 
 
 def clone_repository(repo_url: str, force_reclone: bool = False, timeout_seconds: int = 15) -> str:
@@ -130,13 +252,20 @@ def clone_repository(repo_url: str, force_reclone: bool = False, timeout_seconds
     # 1. Instant Local Reuse: If valid repository already exists with source files, return immediately
     if local_path.exists() and _has_source_files(local_path) and not force_reclone:
         print(f"Repository '{repo_dir_name}' found locally. Instant analysis.")
+        try:
+            os.utime(local_path, None)
+        except OSError:
+            pass
+        prune_cloned_repositories(keep_path=local_path)
         return str(local_path)
 
-    # 2. If target directory exists but is empty/corrupt, generate a unique target path
+    # 2. If target exists (corrupt/empty or force_reclone), clone into a temp dir and swap on success
+    existing_is_corrupt = local_path.exists() and not _has_source_files(local_path)
+    replacing_existing = local_path.exists()
     target_path = local_path
-    if local_path.exists() and (not _has_source_files(local_path) or force_reclone):
-        timestamp_str = str(int(time.time()))
-        target_path = (repos_root / f"{repo_dir_name}_{timestamp_str}").resolve()
+    if replacing_existing:
+        timestamp_str = str(int(time.time() * 1000))
+        target_path = (repos_root / f"{repo_dir_name}.tmp_{timestamp_str}").resolve()
 
     print(f"Shallow cloning {canonical_url} into {target_path} (timeout={timeout_seconds}s)...")
 
@@ -161,14 +290,26 @@ def clone_repository(repo_url: str, force_reclone: bool = False, timeout_seconds
 
         if res.returncode != 0:
             _cleanup_dir(target_path, repos_root)
+            if existing_is_corrupt:
+                _cleanup_dir(local_path, repos_root)
             err_msg = res.stderr.strip() or res.stdout.strip()
             raise GitHubServiceError(f"Git clone failed: {err_msg}")
 
+        final_path = target_path
+        if replacing_existing:
+            _cleanup_dir(local_path, repos_root)
+            if not local_path.exists():
+                target_path.rename(local_path)
+                final_path = local_path
+
         print("Shallow clone complete.")
-        return str(target_path)
+        prune_cloned_repositories(keep_path=final_path)
+        return str(final_path)
 
     except subprocess.TimeoutExpired:
         _cleanup_dir(target_path, repos_root)
+        if existing_is_corrupt:
+            _cleanup_dir(local_path, repos_root)
         raise GitHubServiceError(
             f"GitHub clone timed out after {timeout_seconds} seconds. "
             "Please check your network connection or enter a local repository directory path (e.g. '.')."
@@ -177,4 +318,6 @@ def clone_repository(repo_url: str, force_reclone: bool = False, timeout_seconds
         if isinstance(e, GitHubServiceError):
             raise
         _cleanup_dir(target_path, repos_root)
+        if existing_is_corrupt:
+            _cleanup_dir(local_path, repos_root)
         raise GitHubServiceError(f"Error cloning repository: {e}")
