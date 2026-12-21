@@ -40,12 +40,15 @@ class EmbeddingService:
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
     ):
         """
-        Load the embedding model.
+        Load the embedding model, preferring the local cache to avoid offline retries.
 
         Args:
             model_name: Name of the sentence-transformers embedding model.
         """
-        self.model = SentenceTransformer(model_name)
+        try:
+            self.model = SentenceTransformer(model_name, local_files_only=True)
+        except Exception:
+            self.model = SentenceTransformer(model_name)
 
     def embed(self, text: str) -> List[float]:
         """

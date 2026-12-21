@@ -39,8 +39,22 @@ export default function OverviewView({
             className="text-input" 
             value={repoPath} 
             onChange={e => setRepoPath(e.target.value)}
+            onFocus={e => e.target.select()}
             placeholder="Enter local path (or leave empty for current directory .) or GitHub URL..." 
           />
+
+          {repoPath && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setRepoPath('')}
+              disabled={loading}
+              style={{ padding: '0.8rem 1rem' }}
+              title="Clear input"
+            >
+              Clear
+            </button>
+          )}
 
           <button 
             className="btn-primary" 
@@ -58,12 +72,13 @@ export default function OverviewView({
             type="button"
             onClick={() => setRepoPath('.')}
             style={{
-              background: repoPath === '.' ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255, 255, 255, 0.05)',
-              border: repoPath === '.' ? '1px solid var(--primary)' : '1px solid var(--border-color)',
+              background: repoPath === '.' ? 'rgba(61, 139, 103, 0.16)' : 'var(--surface-elevated)',
+              border: repoPath === '.' ? '1.5px solid var(--primary)' : '1px solid var(--border-color)',
               borderRadius: '16px',
               padding: '4px 12px',
               fontSize: '0.8rem',
-              color: repoPath === '.' ? 'var(--cyan)' : 'var(--text-muted)',
+              fontWeight: 600,
+              color: repoPath === '.' ? 'var(--primary-deep)' : 'var(--text-muted)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -77,12 +92,13 @@ export default function OverviewView({
             type="button"
             onClick={() => setRepoPath('https://github.com/pallets/flask')}
             style={{
-              background: 'rgba(255, 255, 255, 0.05)',
+              background: 'var(--surface-elevated)',
               border: '1px solid var(--border-color)',
               borderRadius: '16px',
               padding: '4px 12px',
               fontSize: '0.8rem',
-              color: 'var(--purple)',
+              fontWeight: 600,
+              color: 'var(--cyan)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -109,11 +125,11 @@ export default function OverviewView({
               </span>
             </div>
             {report.graph_statistics?.has_cycles ? (
-              <div style={{ padding: '0.5rem 1rem', background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '8px', color: 'var(--amber)', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ padding: '0.5rem 1rem', background: 'rgba(168, 104, 31, 0.12)', border: '1px solid rgba(168, 104, 31, 0.35)', borderRadius: '8px', color: 'var(--amber)', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <AlertTriangle size={16} /> {report.graph_statistics.total_cycles} Circular Dependencies Detected
               </div>
             ) : (
-              <div style={{ padding: '0.5rem 1rem', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', color: 'var(--emerald)', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ padding: '0.5rem 1rem', background: 'rgba(61, 139, 103, 0.14)', border: '1px solid rgba(61, 139, 103, 0.35)', borderRadius: '8px', color: 'var(--primary-deep)', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Activity size={16} /> Clean Architecture (0 Cycles)
               </div>
             )}
@@ -122,7 +138,7 @@ export default function OverviewView({
           {/* Core Metrics Grid */}
           <div className="metrics-grid">
             <div className="metric-card">
-              <div className="metric-icon" style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--primary)' }}>
+              <div className="metric-icon" style={{ background: 'rgba(61, 139, 103, 0.14)', color: 'var(--primary-deep)', borderColor: 'rgba(61, 139, 103, 0.3)' }}>
                 <FileCode size={24} />
               </div>
               <div>
@@ -132,7 +148,7 @@ export default function OverviewView({
             </div>
 
             <div className="metric-card">
-              <div className="metric-icon" style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--cyan)' }}>
+              <div className="metric-icon" style={{ background: 'rgba(47, 125, 134, 0.14)', color: 'var(--cyan)', borderColor: 'rgba(47, 125, 134, 0.3)' }}>
                 <Boxes size={24} />
               </div>
               <div>
@@ -144,7 +160,7 @@ export default function OverviewView({
             </div>
 
             <div className="metric-card">
-              <div className="metric-icon" style={{ background: 'rgba(168, 85, 247, 0.15)', color: 'var(--purple)' }}>
+              <div className="metric-icon" style={{ background: 'rgba(71, 101, 125, 0.14)', color: 'var(--purple)', borderColor: 'rgba(71, 101, 125, 0.3)' }}>
                 <Code2 size={24} />
               </div>
               <div>
@@ -156,7 +172,7 @@ export default function OverviewView({
             </div>
 
             <div className="metric-card">
-              <div className="metric-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: 'var(--emerald)' }}>
+              <div className="metric-icon" style={{ background: 'rgba(38, 92, 68, 0.14)', color: 'var(--emerald)', borderColor: 'rgba(38, 92, 68, 0.3)' }}>
                 <GitBranch size={24} />
               </div>
               <div>
@@ -174,7 +190,7 @@ export default function OverviewView({
                 <Layers size={20} style={{ color: 'var(--primary)' }} /> Languages Breakdown
               </h3>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                <span style={{ padding: '2px 6px', background: 'rgba(99, 102, 241, 0.2)', border: '1px solid var(--primary)', borderRadius: '4px', color: 'var(--cyan)', fontSize: '0.75rem', fontWeight: 700 }}>AST</span> languages are fully parsed into unified IR symbol nodes & graph dependencies. Non-AST files (docs/configs) are scanned for repository metrics.
+                <span style={{ padding: '2px 6px', background: 'rgba(61, 139, 103, 0.15)', border: '1px solid rgba(61, 139, 103, 0.35)', borderRadius: '4px', color: 'var(--primary-deep)', fontSize: '0.75rem', fontWeight: 700 }}>AST</span> languages are fully parsed into unified IR symbol nodes & graph dependencies. Non-AST files (docs/configs) are scanned for repository metrics.
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -208,20 +224,20 @@ export default function OverviewView({
                           <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                             {lang}
                             {isAst && (
-                              <span style={{ padding: '1px 5px', background: 'rgba(16, 185, 129, 0.2)', border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: '4px', color: 'var(--emerald)', fontSize: '0.65rem', fontWeight: 700 }}>
+                              <span style={{ padding: '1px 6px', background: 'rgba(61, 139, 103, 0.14)', border: '1px solid rgba(61, 139, 103, 0.35)', borderRadius: '4px', color: 'var(--primary-deep)', fontSize: '0.65rem', fontWeight: 700 }}>
                                 AST Supported
                               </span>
                             )}
                           </span>
                           <span style={{ color: 'var(--text-muted)' }}>{count} files ({pctStr})</span>
                         </div>
-                        <div style={{ height: '8px', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '4px', overflow: 'hidden' }}>
+                        <div style={{ height: '8px', background: 'var(--surface-soft)', borderRadius: '4px', overflow: 'hidden' }}>
                           <div style={{ 
                             width: `${barWidth}%`, 
                             height: '100%', 
                             background: isAst 
-                              ? 'linear-gradient(90deg, var(--primary), var(--cyan))' 
-                              : 'rgba(255, 255, 255, 0.25)', 
+                              ? 'linear-gradient(90deg, var(--primary-deep), var(--primary-light))' 
+                              : 'rgba(79, 102, 91, 0.35)', 
                             borderRadius: '4px' 
                           }}></div>
                         </div>

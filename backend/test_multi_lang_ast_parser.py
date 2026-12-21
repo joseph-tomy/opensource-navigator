@@ -19,8 +19,23 @@ class TestMultiLangASTParser(unittest.TestCase):
         report = parse_file(str(py_file))
         self.assertEqual(report["file_name"], "test.py")
         self.assertIn("os", report["imports"])
-        self.assertIn("PyClass", report["classes"])
-        self.assertIn("py_func", report["functions"])
+        class_names = [c["name"] if isinstance(c, dict) else c for c in report["classes"]]
+        func_names = [f["name"] if isinstance(f, dict) else f for f in report["functions"]]
+        self.assertIn("PyClass", class_names)
+        self.assertIn("py_func", func_names)
+
+    def test_parse_jsx_and_tsx(self):
+        jsx_file = Path(self.temp_dir.name) / "Widget.jsx"
+        jsx_file.write_text("import React from 'react';\nexport function Widget() { return null; }\n", encoding="utf-8")
+        jsx_report = parse_file(str(jsx_file))
+        self.assertIn("react", jsx_report["imports"])
+        self.assertIn("Widget", jsx_report["functions"])
+
+        tsx_file = Path(self.temp_dir.name) / "Page.tsx"
+        tsx_file.write_text("import React from 'react';\nexport const Page = () => null;\n", encoding="utf-8")
+        tsx_report = parse_file(str(tsx_file))
+        self.assertIn("react", tsx_report["imports"])
+        self.assertIn("Page", tsx_report["functions"])
 
     def test_parse_javascript(self):
         js_file = Path(self.temp_dir.name) / "test.js"

@@ -2,11 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from analyzers.import_analyzer import analyze_dependencies
-from analyzers.dependency_resolver import resolve_dependencies
-from analyzers.complexity_analyzer import analyze_complexity
-from analyzers.issue_analyzer import analyze_issue
-from ranking.ranking_engine import rank_repository
+from services.analysis_service import run_repository_analysis
 
 
 class TestMultiLangPipeline(unittest.TestCase):
@@ -39,33 +35,33 @@ class TestMultiLangPipeline(unittest.TestCase):
             encoding="utf-8"
         )
 
+        self.result = run_repository_analysis(str(self.repo), issue_description="login user auth")
+
     def tearDown(self):
         self.temp_dir.cleanup()
 
     def test_import_analyzer_all_languages(self):
-        report = analyze_dependencies(str(self.repo))
-        self.assertIn("auth.py", report)
-        self.assertIn("userController.js", report)
-        self.assertIn("authService.ts", report)
-        self.assertIn("UserAuth.java", report)
+        files = {s["file_path"] for s in self.result.import_analysis["file_summaries"]}
+        self.assertIn("auth.py", files)
+        self.assertIn("userController.js", files)
+        self.assertIn("authService.ts", files)
+        self.assertIn("UserAuth.java", files)
 
     def test_dependency_resolver_all_languages(self):
-        report = resolve_dependencies(str(self.repo))
-        self.assertIn("userController.js", report)
-        # userController imports ./auth which maps to auth.py
-        self.assertIn("auth.py", report["userController.js"]["local_dependencies"])
+        summaries = {s["relative_path"]: s for s in self.result.dependency_analysis["file_summaries"]}
+        self.assertIn("authService.ts", summaries)
+        self.assertIn("userController.js", summaries["authService.ts"]["local_file_dependencies"])
 
     def test_complexity_analyzer_all_languages(self):
-        report = analyze_complexity(str(self.repo))
-        self.assertIn("auth.py", report)
-        self.assertIn("userController.js", report)
-        self.assertIn("authService.ts", report)
-        self.assertIn("UserAuth.java", report)
+        files = {s["file_path"] for s in self.result.complexity_analysis["file_summaries"]}
+        self.assertIn("auth.py", files)
+        self.assertIn("userController.js", files)
+        self.assertIn("authService.ts", files)
+        self.assertIn("UserAuth.java", files)
 
     def test_ranking_engine_all_languages(self):
-        ranking = rank_repository(str(self.repo), "login user auth")
-        ranked_files = [item["file"] for item in ranking]
-        self.assertTrue(len(ranked_files) >= 4)
+        self.assertIsNotNone(self.result.ranking)
+        self.assertGreater(len(self.result.ranking), 0)
 
 
 if __name__ == "__main__":

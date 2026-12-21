@@ -219,7 +219,19 @@ def run_repository_analysis(
     abs_repo_path = str(path_obj)
 
     logger.info("STAGE 2 & 3: Scanning repository & detecting languages")
-    scan_report = scan_repository(abs_repo_path, include_source_files=True)
+    ignored_paths = set()
+    repositories_root = REPOSITORIES_DIR.resolve()
+    if path_obj != repositories_root and repositories_root in path_obj.parents:
+        pass
+    elif path_obj != repositories_root and path_obj in repositories_root.parents:
+        # Avoid indexing cloned sample repositories when scanning the app's own root/backend dir
+        ignored_paths.add(str(repositories_root))
+
+    scan_report = scan_repository(
+        abs_repo_path,
+        include_source_files=True,
+        ignored_paths=ignored_paths or None,
+    )
     languages = detect_languages(scan_report.get("extensions", {}))
     source_files: List[Tuple[str, int]] = scan_report.get("source_files", [])
     file_sizes: Dict[str, int] = {p: sz for p, sz in source_files}

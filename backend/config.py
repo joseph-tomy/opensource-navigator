@@ -9,7 +9,9 @@ MAX_REPOSITORY_SIZE_MB = 500
 SUPPORTED_LANGUAGES = [
     ".py",
     ".js",
+    ".jsx",
     ".ts",
+    ".tsx",
     ".java",
     ".go",
     ".php",

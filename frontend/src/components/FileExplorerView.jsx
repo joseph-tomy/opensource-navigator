@@ -61,8 +61,9 @@ export default function FileExplorerView({ report }) {
                   padding: '0.65rem 0.85rem',
                   borderRadius: '8px',
                   border: isSelected ? '1px solid var(--primary)' : '1px solid transparent',
-                  background: isSelected ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
-                  color: isSelected ? 'white' : 'var(--text-muted)',
+                  background: isSelected ? 'rgba(61, 139, 103, 0.14)' : 'transparent',
+                  color: isSelected ? 'var(--primary-deep)' : 'var(--text-muted)',
+                  fontWeight: isSelected ? 700 : 500,
                   cursor: 'pointer',
                   textAlign: 'left',
                   fontSize: '0.85rem',
@@ -94,7 +95,7 @@ export default function FileExplorerView({ report }) {
               </span>
             </div>
 
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'white', fontFamily: 'var(--font-mono)' }}>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-bright)', fontFamily: 'var(--font-mono)' }}>
               {activeFile.name}
             </h2>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: '0.25rem' }}>
@@ -114,12 +115,12 @@ export default function FileExplorerView({ report }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   {(activeFile.classes || []).map((cls) => (
-                    <div key={cls.id} style={{ padding: '0.75rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9rem', color: 'white' }}>
+                    <div key={cls.id} style={{ padding: '0.75rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9rem', color: 'var(--text-bright)' }}>
                         class {cls.name}
                       </div>
                       {cls.methods && cls.methods.length > 0 && (
-                        <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', paddingLeft: '0.5rem', borderLeft: '2px solid var(--primary)' }}>
+                        <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', paddingLeft: '0.6rem', borderLeft: '2px solid var(--primary)' }}>
                           {cls.methods.map((m) => (
                             <div key={m.id} style={{ fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
                               def {m.name}()
@@ -130,7 +131,7 @@ export default function FileExplorerView({ report }) {
                     </div>
                   ))}
                   {(activeFile.interfaces || []).map((iface) => (
-                    <div key={iface.id} style={{ padding: '0.75rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                    <div key={iface.id} style={{ padding: '0.75rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                       <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9rem', color: 'var(--cyan)' }}>
                         interface {iface.name}
                       </div>
@@ -150,7 +151,7 @@ export default function FileExplorerView({ report }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   {activeFile.functions.map((fn) => (
-                    <div key={fn.id} style={{ padding: '0.65rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                    <div key={fn.id} style={{ padding: '0.65rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: 'var(--text-main)' }}>
                       def <span style={{ fontWeight: 700, color: 'var(--purple)' }}>{fn.name}</span>()
                     </div>
                   ))}
@@ -168,7 +169,7 @@ export default function FileExplorerView({ report }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   {activeFile.imports.map((imp, idx) => (
-                    <div key={idx} style={{ padding: '0.5rem 0.75rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '6px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--emerald)' }}>
+                    <div key={idx} style={{ padding: '0.5rem 0.75rem', background: 'rgba(61, 139, 103, 0.09)', borderRadius: '6px', border: '1px solid rgba(61, 139, 103, 0.25)', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--primary-deep)' }}>
                       import {imp.module}
                     </div>
                   ))}

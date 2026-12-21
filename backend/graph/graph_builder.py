@@ -188,10 +188,42 @@ class GraphBuilder:
                 )
                 self._add_node_if_absent(fn_node)
 
-        # Build symbol name lookup for CALLS / INHERITS / IMPLEMENTS resolution
-        symbol_ids_by_name: Dict[str, List[str]] = {}
+        # Build scoped symbol lookup tables (by name, and by (file_id, name))
+        symbol_by_name: Dict[str, List[SymbolIR]] = {}
+        file_id_by_rel_path: Dict[str, str] = {
+            f.relative_path.replace("\\", "/"): f.id for f in repo_ir.files
+        }
+        symbol_ids_by_file_and_name: Dict[tuple[str, str], List[str]] = {}
         for sym in repo_ir.symbols:
-            symbol_ids_by_name.setdefault(sym.name, []).append(sym.id)
+            symbol_by_name.setdefault(sym.name, []).append(sym)
+            norm_sym_file = sym.file.replace("\\", "/")
+            sym_file_id = file_id_by_rel_path.get(norm_sym_file)
+            if sym_file_id:
+                symbol_ids_by_file_and_name.setdefault((sym_file_id, sym.name), []).append(sym.id)
+
+        def _resolve_symbol_target(
+            name: str,
+            source_id: str,
+            current_file_id: str,
+            imported_file_ids: List[str],
+        ) -> Optional[str]:
+            # 1. Prefer symbol declared in the same file
+            for cand_id in symbol_ids_by_file_and_name.get((current_file_id, name), []):
+                if cand_id != source_id and self._graph.contains_node(cand_id):
+                    return cand_id
+            # 2. Next prefer symbols in directly imported local files
+            for imp_fid in imported_file_ids:
+                for cand_id in symbol_ids_by_file_and_name.get((imp_fid, name), []):
+                    if cand_id != source_id and self._graph.contains_node(cand_id):
+                        return cand_id
+            # 3. Fallback ONLY when globally unambiguous (skip ambiguous names like 'get', 'init', 'main')
+            global_matches = [
+                s.id for s in symbol_by_name.get(name, [])
+                if s.id != source_id and self._graph.contains_node(s.id)
+            ]
+            if len(global_matches) == 1:
+                return global_matches[0]
+            return None
 
         # PASS 2: Add Edges with resolved dependencies, inheritance, and calls
         for file_ir in repo_ir.files:
@@ -206,6 +238,7 @@ class GraphBuilder:
             )
 
             # Process Imports
+            imported_file_ids: List[str] = []
             for imp in file_ir.imports:
                 self._add_edge_if_absent(
                     GraphEdge(
@@ -225,6 +258,8 @@ class GraphBuilder:
                     target_file_id = target_file.id if target_file else None
 
                 if target_file_id and target_file_id != file_ir.id:
+                    if target_file_id not in imported_file_ids:
+                        imported_file_ids.append(target_file_id)
                     # File IMPORTS target file
                     self._add_edge_if_absent(
                         GraphEdge(
@@ -256,30 +291,28 @@ class GraphBuilder:
                 )
 
                 for base in cls.base_classes:
-                    for target_id in symbol_ids_by_name.get(base, []):
-                        if target_id != cls.id and self._graph.contains_node(target_id):
-                            self._add_edge_if_absent(
-                                GraphEdge(
-                                    id=f"edge_{cls.id}_inherits_{target_id}",
-                                    source=cls.id,
-                                    target=target_id,
-                                    relationship_type=EdgeType.INHERITS,
-                                )
+                    target_id = _resolve_symbol_target(base, cls.id, file_ir.id, imported_file_ids)
+                    if target_id:
+                        self._add_edge_if_absent(
+                            GraphEdge(
+                                id=f"edge_{cls.id}_inherits_{target_id}",
+                                source=cls.id,
+                                target=target_id,
+                                relationship_type=EdgeType.INHERITS,
                             )
-                            break
+                        )
 
                 for iface in cls.implemented_interfaces:
-                    for target_id in symbol_ids_by_name.get(iface, []):
-                        if target_id != cls.id and self._graph.contains_node(target_id):
-                            self._add_edge_if_absent(
-                                GraphEdge(
-                                    id=f"edge_{cls.id}_implements_{target_id}",
-                                    source=cls.id,
-                                    target=target_id,
-                                    relationship_type=EdgeType.IMPLEMENTS,
-                                )
+                    target_id = _resolve_symbol_target(iface, cls.id, file_ir.id, imported_file_ids)
+                    if target_id:
+                        self._add_edge_if_absent(
+                            GraphEdge(
+                                id=f"edge_{cls.id}_implements_{target_id}",
+                                source=cls.id,
+                                target=target_id,
+                                relationship_type=EdgeType.IMPLEMENTS,
                             )
-                            break
+                        )
 
                 for m in cls.methods:
                     self._add_edge_if_absent(
@@ -292,12 +325,11 @@ class GraphBuilder:
                     )
 
                     for call in m.calls:
-                        callee_id = call.callee_id if (call.callee_id and self._graph.contains_node(call.callee_id)) else None
-                        if not callee_id:
-                            for cand_id in symbol_ids_by_name.get(call.callee, []):
-                                if cand_id != m.id and self._graph.contains_node(cand_id):
-                                    callee_id = cand_id
-                                    break
+                        callee_id = (
+                            call.callee_id
+                            if (call.callee_id and self._graph.contains_node(call.callee_id))
+                            else _resolve_symbol_target(call.callee, m.id, file_ir.id, imported_file_ids)
+                        )
                         if callee_id:
                             self._add_edge_if_absent(
                                 GraphEdge(
@@ -331,12 +363,11 @@ class GraphBuilder:
                 )
 
                 for call in fn.calls:
-                    callee_id = call.callee_id if (call.callee_id and self._graph.contains_node(call.callee_id)) else None
-                    if not callee_id:
-                        for cand_id in symbol_ids_by_name.get(call.callee, []):
-                            if cand_id != fn.id and self._graph.contains_node(cand_id):
-                                callee_id = cand_id
-                                break
+                    callee_id = (
+                        call.callee_id
+                        if (call.callee_id and self._graph.contains_node(call.callee_id))
+                        else _resolve_symbol_target(call.callee, fn.id, file_ir.id, imported_file_ids)
+                    )
                     if callee_id:
                         self._add_edge_if_absent(
                             GraphEdge(

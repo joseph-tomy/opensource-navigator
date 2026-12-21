@@ -85,8 +85,15 @@ export default function App() {
           </div>
         </div>
 
-        <div className="api-badge" style={{ borderColor: apiConnected ? 'rgba(16, 185, 129, 0.3)' : 'rgba(244, 63, 94, 0.3)', color: apiConnected ? 'var(--emerald)' : 'var(--rose)' }}>
-          <span className="status-dot" style={{ backgroundColor: apiConnected ? 'var(--emerald)' : 'var(--rose)', boxShadow: apiConnected ? '0 0 8px var(--emerald)' : '0 0 8px var(--rose)' }}></span>
+        <div className="api-badge" style={{
+          background: apiConnected ? 'rgba(61, 139, 103, 0.12)' : 'rgba(180, 67, 58, 0.1)',
+          borderColor: apiConnected ? 'rgba(61, 139, 103, 0.35)' : 'rgba(180, 67, 58, 0.35)',
+          color: apiConnected ? 'var(--primary-deep)' : 'var(--rose)'
+        }}>
+          <span className="status-dot" style={{
+            backgroundColor: apiConnected ? 'var(--primary)' : 'var(--rose)',
+            boxShadow: apiConnected ? '0 0 8px rgba(61, 139, 103, 0.5)' : '0 0 8px rgba(180, 67, 58, 0.5)'
+          }}></span>
           {apiConnected ? 'FastAPI Connected (v1.0)' : 'API Offline (http://localhost:8000)'}
         </div>
       </header>
@@ -127,7 +134,7 @@ export default function App() {
 
       {/* Global Error Banner */}
       {error && (
-        <div className="glass-card" style={{ borderLeft: '4px solid var(--rose)', background: 'rgba(244, 63, 94, 0.1)', color: 'var(--rose)' }}>
+        <div className="glass-card" style={{ borderLeft: '4px solid var(--rose)', background: 'rgba(180, 67, 58, 0.08)', color: 'var(--rose)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <AlertCircle size={20} />
             <span style={{ fontWeight: 600 }}>Error:</span> {error}

@@ -1,13 +1,17 @@
 import os
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from config import SUPPORTED_LANGUAGES, is_ignored_dir
 
 _SUPPORTED_EXTS = {ext.lower() for ext in SUPPORTED_LANGUAGES}
 
 
-def scan_repository(repo_path: str, include_source_files: bool = False) -> dict:
+def scan_repository(
+    repo_path: str,
+    include_source_files: bool = False,
+    ignored_paths: Optional[Set[str]] = None,
+) -> dict:
     """
     Scan a repository once using os.walk with ignored-directory pruning.
 
@@ -15,6 +19,7 @@ def scan_repository(repo_path: str, include_source_files: bool = False) -> dict:
         repo_path (str): Path to the repository.
         include_source_files (bool): When True, also include a list of
             (absolute_path, size_bytes) tuples for supported source files.
+        ignored_paths (Optional[Set[str]]): Absolute directory paths to skip.
 
     Returns:
         dict: Repository statistics (and optional 'source_files').
@@ -25,6 +30,9 @@ def scan_repository(repo_path: str, include_source_files: bool = False) -> dict:
         raise FileNotFoundError(f"Repository not found: {repo_path}")
 
     resolved_root = repo.resolve()
+    norm_ignored_paths = {
+        os.path.normcase(os.path.abspath(p)) for p in (ignored_paths or ())
+    }
     extensions: Dict[str, int] = {}
     source_files: List[Tuple[str, int]] = []
 
@@ -38,8 +46,12 @@ def scan_repository(repo_path: str, include_source_files: bool = False) -> dict:
     }
 
     for current_root, dirnames, filenames in os.walk(resolved_root):
-        # Prune ignored/hidden directories in-place so we never descend into them
-        dirnames[:] = [d for d in dirnames if not is_ignored_dir(d)]
+        # Prune ignored/hidden directories and explicitly ignored absolute paths in-place
+        dirnames[:] = [
+            d for d in dirnames
+            if not is_ignored_dir(d)
+            and os.path.normcase(os.path.abspath(os.path.join(current_root, d))) not in norm_ignored_paths
+        ]
         report["total_directories"] += len(dirnames)
 
         for filename in filenames:

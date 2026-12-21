@@ -5,10 +5,7 @@ import {
   ArrowLeft, 
   AlertOctagon, 
   ShieldAlert, 
-  Layers, 
-  CheckCircle, 
-  Zap,
-  Search
+  Zap
 } from 'lucide-react';
 
 export default function ImpactView({ report, API_BASE_URL }) {
@@ -79,7 +76,7 @@ export default function ImpactView({ report, API_BASE_URL }) {
             style={{ fontFamily: 'var(--font-mono)' }}
           >
             {files.map((f) => (
-              <option key={f.id} value={f.relative_path} style={{ background: '#090d16' }}>
+              <option key={f.id} value={f.relative_path} style={{ background: '#f9f5ee', color: '#14241d' }}>
                 {f.relative_path} ({f.language})
               </option>
             ))}
@@ -89,7 +86,6 @@ export default function ImpactView({ report, API_BASE_URL }) {
             className="btn-primary" 
             onClick={handleAnalyzeImpact}
             disabled={loading}
-            style={{ background: 'linear-gradient(135deg, var(--rose), var(--purple))' }}
           >
             {loading ? <div className="spinner"></div> : <><Zap size={18} /> Calculate Impact</>}
           </button>
@@ -97,7 +93,7 @@ export default function ImpactView({ report, API_BASE_URL }) {
       </div>
 
       {error && (
-        <div className="glass-card" style={{ borderLeft: '4px solid var(--rose)', background: 'rgba(244, 63, 94, 0.1)', color: 'var(--rose)' }}>
+        <div className="glass-card" style={{ borderLeft: '4px solid var(--rose)', background: 'rgba(180, 67, 58, 0.08)', color: 'var(--rose)' }}>
           Error: {error}
         </div>
       )}
@@ -107,17 +103,17 @@ export default function ImpactView({ report, API_BASE_URL }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {/* Top Summary Banner */}
           {impactData && (
-            <div className="glass-card" style={{ background: 'rgba(244, 63, 94, 0.08)', border: '1px solid rgba(244, 63, 94, 0.25)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="glass-card" style={{ background: 'rgba(180, 67, 58, 0.07)', border: '1px solid rgba(180, 67, 58, 0.28)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                 <div>
-                  <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'white', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-bright)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <AlertOctagon size={22} style={{ color: 'var(--rose)' }} /> Blast Radius: {impactData.total_affected_nodes} Downstream Components Affected
                   </h3>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                    If <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--amber)', fontWeight: 600 }}>{selectedFilePath}</span> is modified, reverse-dependency traversal detected up to depth {impactData.max_impact_depth}.
+                    If <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--primary-deep)', fontWeight: 700 }}>{selectedFilePath}</span> is modified, reverse-dependency traversal detected up to depth {impactData.max_impact_depth}.
                   </p>
                 </div>
-                <div style={{ padding: '0.5rem 1.25rem', background: impactData.total_affected_nodes > 2 ? 'rgba(244, 63, 94, 0.2)' : 'rgba(16, 185, 129, 0.2)', border: '1px solid var(--border-color)', borderRadius: '8px', fontWeight: 700, fontSize: '0.9rem', color: impactData.total_affected_nodes > 2 ? 'var(--rose)' : 'var(--emerald)' }}>
+                <div style={{ padding: '0.5rem 1.15rem', background: impactData.total_affected_nodes > 2 ? 'rgba(180, 67, 58, 0.14)' : 'rgba(61, 139, 103, 0.14)', border: `1px solid ${impactData.total_affected_nodes > 2 ? 'rgba(180, 67, 58, 0.35)' : 'rgba(61, 139, 103, 0.35)'}`, borderRadius: '8px', fontWeight: 700, fontSize: '0.85rem', color: impactData.total_affected_nodes > 2 ? 'var(--rose)' : 'var(--primary-deep)' }}>
                   {impactData.total_affected_nodes > 2 ? 'HIGH BLAST RADIUS' : 'LOW RISK'}
                 </div>
               </div>
@@ -136,7 +132,7 @@ export default function ImpactView({ report, API_BASE_URL }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   {dependencyData.dependencies.map((dep, idx) => (
-                    <div key={idx} style={{ padding: '0.65rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
+                    <div key={idx} style={{ padding: '0.65rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
                       <span style={{ color: 'var(--cyan)', fontWeight: 600 }}>{dep.name || dep.id}</span>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.2rem' }}>
                         {dep.qualified_name || dep.relative_path}
@@ -157,7 +153,7 @@ export default function ImpactView({ report, API_BASE_URL }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   {dependencyData.dependents.map((dep, idx) => (
-                    <div key={idx} style={{ padding: '0.65rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
+                    <div key={idx} style={{ padding: '0.65rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
                       <span style={{ color: 'var(--purple)', fontWeight: 600 }}>{dep.name || dep.id}</span>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.2rem' }}>
                         {dep.qualified_name || dep.relative_path}
@@ -178,8 +174,8 @@ export default function ImpactView({ report, API_BASE_URL }) {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   {impactData.impacted_nodes.map((item, idx) => (
-                    <div key={idx} style={{ padding: '0.75rem', background: 'rgba(244, 63, 94, 0.08)', borderRadius: '8px', border: '1px solid rgba(244, 63, 94, 0.2)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>
+                    <div key={idx} style={{ padding: '0.75rem', background: 'rgba(180, 67, 58, 0.06)', borderRadius: '8px', border: '1px solid rgba(180, 67, 58, 0.22)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-bright)' }}>
                         <span>{item.node_name}</span>
                         <span style={{ fontSize: '0.75rem', color: 'var(--rose)' }}>Depth {item.impact_depth}</span>
                       </div>

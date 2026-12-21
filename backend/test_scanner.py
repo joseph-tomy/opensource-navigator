@@ -1,5 +1,5 @@
 from analyzers.file_scanner import scan_repository
 
-report = scan_repository(".")
-
-print(report)
+if __name__ == "__main__":
+    report = scan_repository(".")
+    print(report)

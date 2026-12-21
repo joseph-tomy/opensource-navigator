@@ -45,9 +45,9 @@ def parse_file(file_path: str) -> dict:
 
     if ext == ".py":
         return parse_python_file(str(path))
-    elif ext == ".js":
+    elif ext in (".js", ".jsx"):
         return parse_js_file(str(path))
-    elif ext == ".ts":
+    elif ext in (".ts", ".tsx"):
         return parse_ts_file(str(path))
     elif ext == ".java":
         return parse_java_file(str(path))

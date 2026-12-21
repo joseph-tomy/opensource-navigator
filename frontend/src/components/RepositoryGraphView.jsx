@@ -74,19 +74,19 @@ export default function RepositoryGraphView({ graphData, report }) {
 
         {/* Zoom & Filter Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(15, 23, 42, 0.6)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
-            <Filter size={16} style={{ color: 'var(--cyan)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--surface-elevated)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
+            <Filter size={16} style={{ color: 'var(--primary)' }} />
             <select 
               value={edgeFilter} 
               onChange={e => setEdgeFilter(e.target.value)}
               style={{ background: 'transparent', border: 'none', color: 'var(--text-bright)', fontWeight: 600, outline: 'none', cursor: 'pointer' }}
             >
-              <option value="ALL" style={{ background: '#0f1418', color: '#f4ede2' }}>All Edges</option>
-              <option value="IMPORTS" style={{ background: '#0f1418', color: '#f4ede2' }}>IMPORTS Only</option>
-              <option value="CALLS" style={{ background: '#0f1418', color: '#f4ede2' }}>CALLS Only</option>
-              <option value="DEPENDS_ON" style={{ background: '#0f1418', color: '#f4ede2' }}>DEPENDS_ON Only</option>
-              <option value="CONTAINS" style={{ background: '#0f1418', color: '#f4ede2' }}>CONTAINS Only</option>
-              <option value="DEFINES" style={{ background: '#0f1418', color: '#f4ede2' }}>DEFINES Only</option>
+              <option value="ALL" style={{ background: '#f9f5ee', color: '#14241d' }}>All Edges</option>
+              <option value="IMPORTS" style={{ background: '#f9f5ee', color: '#14241d' }}>IMPORTS Only</option>
+              <option value="CALLS" style={{ background: '#f9f5ee', color: '#14241d' }}>CALLS Only</option>
+              <option value="DEPENDS_ON" style={{ background: '#f9f5ee', color: '#14241d' }}>DEPENDS_ON Only</option>
+              <option value="CONTAINS" style={{ background: '#f9f5ee', color: '#14241d' }}>CONTAINS Only</option>
+              <option value="DEFINES" style={{ background: '#f9f5ee', color: '#14241d' }}>DEFINES Only</option>
             </select>
 
           </div>
@@ -94,10 +94,10 @@ export default function RepositoryGraphView({ graphData, report }) {
           <button onClick={() => setZoom(z => Math.min(z + 0.15, 1.6))} className="btn-primary" style={{ padding: '0.45rem 0.75rem', fontSize: '0.85rem' }}>
             <ZoomIn size={16} /> Zoom In
           </button>
-          <button onClick={() => setZoom(z => Math.max(z - 0.15, 0.6))} className="btn-primary" style={{ padding: '0.45rem 0.75rem', fontSize: '0.85rem', background: 'rgba(255, 255, 255, 0.08)', boxShadow: 'none' }}>
+          <button onClick={() => setZoom(z => Math.max(z - 0.15, 0.6))} className="btn-secondary">
             <ZoomOut size={16} />
           </button>
-          <button onClick={() => setZoom(1)} className="btn-primary" style={{ padding: '0.45rem 0.75rem', fontSize: '0.85rem', background: 'rgba(255, 255, 255, 0.08)', boxShadow: 'none' }}>
+          <button onClick={() => setZoom(1)} className="btn-secondary">
             <RotateCcw size={16} />
           </button>
         </div>
@@ -124,14 +124,14 @@ export default function RepositoryGraphView({ graphData, report }) {
                   className="node-chip"
                   style={{
                     borderColor: isSelected ? color : 'var(--border-color)',
-                    background: isSelected ? 'rgba(99, 102, 241, 0.25)' : 'rgba(15, 23, 42, 0.7)',
-                    boxShadow: isSelected ? `0 0 16px ${color}` : 'none',
+                    background: isSelected ? 'rgba(61, 139, 103, 0.14)' : 'var(--surface-elevated)',
+                    boxShadow: isSelected ? '0 0 0 2px rgba(61, 139, 103, 0.25)' : 'none',
                     cursor: 'pointer',
                     transition: 'all 0.2s ease'
                   }}
                 >
                   <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: color }}></div>
-                  <span style={{ fontWeight: 600, color: 'white' }}>{node.name}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{node.name}</span>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>({nType})</span>
                 </div>
               );
@@ -145,12 +145,12 @@ export default function RepositoryGraphView({ graphData, report }) {
             </h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '200px', overflowY: 'auto' }}>
               {filteredEdges.slice(0, 15).map((edge, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.85rem', fontFamily: 'var(--font-mono)', padding: '0.4rem 0.75rem', background: 'rgba(15, 23, 42, 0.4)', borderRadius: '6px' }}>
-                  <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>{getNodeName(edge.source)}</span>
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.83rem', fontFamily: 'var(--font-mono)', padding: '0.45rem 0.75rem', background: 'var(--surface-elevated)', border: '1px solid var(--border-color)', borderRadius: '6px' }}>
+                  <span style={{ color: 'var(--text-bright)', fontWeight: 600 }}>{getNodeName(edge.source)}</span>
                   <span style={{ color: 'var(--cyan)', fontSize: '0.75rem', fontWeight: 700 }}>
                     ─── [{edge.relationship_type || edge.type} (w={edge.weight || 1.0})] ───►
                   </span>
-                  <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>{getNodeName(edge.target)}</span>
+                  <span style={{ color: 'var(--primary-deep)', fontWeight: 600 }}>{getNodeName(edge.target)}</span>
                 </div>
               ))}
             </div>
@@ -172,14 +172,14 @@ export default function RepositoryGraphView({ graphData, report }) {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <div style={{ padding: '0.65rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <div style={{ padding: '0.65rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Node Type</div>
-                <div style={{ fontWeight: 700, color: 'var(--cyan)', fontSize: '0.9rem' }}>{activeNode.node_type || activeNode.type || 'FILE'}</div>
+                <div style={{ fontWeight: 700, color: 'var(--primary-deep)', fontSize: '0.9rem' }}>{activeNode.node_type || activeNode.type || 'FILE'}</div>
               </div>
 
-              <div style={{ padding: '0.65rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <div style={{ padding: '0.65rem', background: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Relative Path</div>
-                <div style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>{activeNode.relative_path || activeNode.name}</div>
+                <div style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: 'var(--text-bright)' }}>{activeNode.relative_path || activeNode.name}</div>
               </div>
 
               {/* Outgoing Edges from this node */}
@@ -189,7 +189,7 @@ export default function RepositoryGraphView({ graphData, report }) {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
                   {outgoingConnections.map((e, idx) => (
-                    <div key={idx} style={{ fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', padding: '0.35rem 0.5rem', background: 'rgba(217, 107, 82, 0.12)', borderRadius: '4px' }}>
+                    <div key={idx} style={{ fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', padding: '0.35rem 0.55rem', background: 'rgba(61, 139, 103, 0.09)', border: '1px solid rgba(61, 139, 103, 0.2)', borderRadius: '6px' }}>
                       → {e.relationship_type || e.type}: <span style={{ color: 'var(--text-bright)', fontWeight: 600 }}>{getNodeName(e.target)}</span>
                     </div>
                   ))}
