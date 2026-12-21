@@ -1,21 +1,15 @@
 import React, { useState } from 'react';
 import { 
   FileCode, 
-  Folder, 
   FolderOpen, 
-  ChevronRight, 
-  ChevronDown, 
   Code2, 
   Boxes, 
-  Import, 
-  Cpu, 
-  GitPullRequest
+  Import
 } from 'lucide-react';
 
 export default function FileExplorerView({ report }) {
   const files = report?.ir?.files || [];
   const [selectedFile, setSelectedFile] = useState(files[0] || null);
-  const [expandedFolders, setExpandedFolders] = useState({ src: true, backend: true });
 
   if (!files || files.length === 0) {
     return (
@@ -113,13 +107,13 @@ export default function FileExplorerView({ report }) {
             {/* Classes & Interfaces */}
             <div className="glass-card">
               <h4 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--cyan)' }}>
-                <Boxes size={18} /> Declared Classes & Interfaces ({activeFile.classes?.length || 0})
+                <Boxes size={18} /> Declared Classes & Interfaces ({(activeFile.classes?.length || 0) + (activeFile.interfaces?.length || 0)})
               </h4>
-              {(!activeFile.classes || activeFile.classes.length === 0) ? (
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-dim)' }}>No classes declared in this file.</p>
+              {(!activeFile.classes?.length && !activeFile.interfaces?.length) ? (
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-dim)' }}>No classes or interfaces declared in this file.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {activeFile.classes.map((cls) => (
+                  {(activeFile.classes || []).map((cls) => (
                     <div key={cls.id} style={{ padding: '0.75rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                       <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9rem', color: 'white' }}>
                         class {cls.name}
@@ -133,6 +127,13 @@ export default function FileExplorerView({ report }) {
                           ))}
                         </div>
                       )}
+                    </div>
+                  ))}
+                  {(activeFile.interfaces || []).map((iface) => (
+                    <div key={iface.id} style={{ padding: '0.75rem', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9rem', color: 'var(--cyan)' }}>
+                        interface {iface.name}
+                      </div>
                     </div>
                   ))}
                 </div>

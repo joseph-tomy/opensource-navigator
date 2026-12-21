@@ -1,0 +1,12 @@
+# Ignore all dynamically cloned repositories
+backend/repositories/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.env
+
+# Frontend
+node_modules/
+dist/

@@ -41,7 +41,14 @@ def compute_hybrid_score(
     Returns:
         float: Combined score rounded to 4 decimal places.
     """
-    final = (w_semantic * semantic_score) + (w_existing * existing_score) + (w_graph * graph_relevance)
+    total_weight = w_semantic + w_existing + w_graph
+    if total_weight <= 0:
+        return 0.0
+    final = (
+        (w_semantic * semantic_score)
+        + (w_existing * existing_score)
+        + (w_graph * graph_relevance)
+    ) / total_weight
     return round(max(0.0, min(1.0, final)), 4)
 
 

@@ -111,8 +111,8 @@ def get_callers(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         raise GraphAlgorithmError(f"Node '{node_id}' does not exist in RepositoryGraph.")
     callers: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.target == node_id and edge.relationship_type == EdgeType.CALLS:
+    for edge in graph.incoming_edges(node_id):
+        if edge.relationship_type == EdgeType.CALLS:
             node = graph.find_node(edge.source)
             if node:
                 callers.append(node)
@@ -124,8 +124,8 @@ def get_callees(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         raise GraphAlgorithmError(f"Node '{node_id}' does not exist in RepositoryGraph.")
     callees: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.source == node_id and edge.relationship_type == EdgeType.CALLS:
+    for edge in graph.outgoing_edges(node_id):
+        if edge.relationship_type == EdgeType.CALLS:
             node = graph.find_node(edge.target)
             if node:
                 callees.append(node)
@@ -168,18 +168,16 @@ def call_graph_traversal(
     visited_set: Set[str] = {start_node_id}
     depth_map: Dict[str, int] = {start_node_id: 0}
 
-    incoming_calls: Dict[str, List] = {}
-    for edge in graph.all_edges():
-        if edge.relationship_type == EdgeType.CALLS:
-            incoming_calls.setdefault(edge.target, []).append(edge)
-
     queue = deque([(start_node_id, 0)])
     while queue:
         curr_id, curr_depth = queue.popleft()
         if curr_depth >= max_depth:
             continue
 
-        callers_edges = incoming_calls.get(curr_id, [])
+        callers_edges = [
+            e for e in graph.incoming_edges(curr_id)
+            if e.relationship_type == EdgeType.CALLS
+        ]
         callers_edges.sort(key=lambda e: (e.source, e.id))
 
         for edge in callers_edges:
@@ -236,19 +234,16 @@ def dependency_traversal(
     depth_map: Dict[str, int] = {start_node_id: 0}
 
     allowed = _normalize_edge_types(dep_edge_types)
-    incoming_deps: Dict[str, List] = {}
-    for edge in graph.all_edges():
-        rel_str = edge.relationship_type.value if hasattr(edge.relationship_type, "value") else str(edge.relationship_type)
-        if allowed and rel_str in allowed:
-            incoming_deps.setdefault(edge.target, []).append(edge)
-
     queue = deque([(start_node_id, 0)])
     while queue:
         curr_id, curr_depth = queue.popleft()
         if curr_depth >= max_depth:
             continue
 
-        dep_edges = incoming_deps.get(curr_id, [])
+        dep_edges = [
+            e for e in graph.incoming_edges(curr_id)
+            if allowed and (e.relationship_type.value if hasattr(e.relationship_type, "value") else str(e.relationship_type)) in allowed
+        ]
         dep_edges.sort(key=lambda e: (e.source, e.id))
 
         for edge in dep_edges:
@@ -299,10 +294,17 @@ def get_relevant_context_nodes(
 
     context_map: Dict[str, ContextNodeResult] = {}
 
-    # Pre-index edges for relationship tracking
-    edges_by_src: Dict[str, List[GraphEdge]] = {}
-    for edge in graph.all_edges():
-        edges_by_src.setdefault(edge.source, []).append(edge)
+    # Default to semantic relationship edges so CONTAINS import nodes don't crowd out real dependencies
+    effective_edge_types = edge_types if edge_types is not None else [
+        EdgeType.CALLS,
+        EdgeType.IMPORTS,
+        EdgeType.INHERITS,
+        EdgeType.IMPLEMENTS,
+        EdgeType.DEPENDS_ON,
+        EdgeType.USES,
+        EdgeType.OVERRIDES,
+        EdgeType.REFERENCES,
+    ]
 
     # 1. Add Seed Nodes with Score = 1.0 and Relationship = "SEED"
     for seed_id in seed_node_ids:
@@ -329,8 +331,10 @@ def get_relevant_context_nodes(
             start_node_id=seed_id,
             max_depth=max_depth,
             max_nodes=max_nodes,
-            edge_types=edge_types,
+            edge_types=effective_edge_types,
         )
+
+        out_edges = graph.outgoing_edges(seed_id)
 
         for nid in t_res.visited_ids:
             if nid == seed_id:
@@ -344,7 +348,6 @@ def get_relevant_context_nodes(
 
             # Determine dominant relationship type from seed to nid if possible
             rel_label = "NEIGHBOR"
-            out_edges = edges_by_src.get(seed_id, [])
             for e in out_edges:
                 if e.target == nid:
                     rel_label = e.relationship_type.value if hasattr(e.relationship_type, "value") else str(e.relationship_type)

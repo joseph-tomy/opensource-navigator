@@ -7,7 +7,10 @@ Betweenness Centrality, and Top Central Node rankings) for the Repository Knowle
 Helps identify core architectural hubs, bottleneck services, and critical dependency choke-points.
 """
 
+from collections import deque
 from dataclasses import dataclass, field
+import heapq
+import math
 from typing import Dict, List, Optional
 
 try:
@@ -148,17 +151,14 @@ def betweenness_centrality(
 
     if HAS_NETWORKX and graph._nx_graph is not None:
         try:
-            weight_param = "weight" if use_weights else None
+            weight_param = "cost" if use_weights else None
             return dict(nx.betweenness_centrality(graph._nx_graph, normalized=normalized, weight=weight_param))
         except Exception:
             pass
 
-    # Pure Python Brandes algorithm fallback
+    # Pure Python Brandes algorithm fallback (Dijkstra when weighted, BFS when unweighted)
     nodes = [node.id for node in graph.all_nodes()]
     betweenness = {nid: 0.0 for nid in nodes}
-    edges_by_src: Dict[str, List] = {}
-    for edge in graph.all_edges():
-        edges_by_src.setdefault(edge.source, []).append(edge)
 
     for s in nodes:
         stack: List[str] = []
@@ -168,22 +168,44 @@ def betweenness_centrality(
         d: Dict[str, float] = {w: float("inf") for w in nodes}
         d[s] = 0.0
 
-        q: List[str] = [s]
-        while q:
-            v = q.pop(0)
-            stack.append(v)
-
-            for edge in edges_by_src.get(v, []):
-                w = edge.target
-                if not graph.contains_node(w):
+        if use_weights:
+            heap: List[tuple[float, str]] = [(0.0, s)]
+            while heap:
+                dist_v, v = heapq.heappop(heap)
+                if dist_v > d[v] + 1e-12:
                     continue
-                weight = (1.0 / max(edge.weight, 0.01)) if use_weights else 1.0
-                if d[w] == float("inf"):
-                    d[w] = d[v] + weight
-                    q.append(w)
-                if d[w] == d[v] + weight:
-                    sigma[w] += sigma[v]
-                    pred[w].append(v)
+                stack.append(v)
+
+                for edge in graph.outgoing_edges(v):
+                    w = edge.target
+                    if not graph.contains_node(w):
+                        continue
+                    cost = 1.0 / max(edge.weight, 0.01)
+                    alt = dist_v + cost
+                    if alt < d[w] - 1e-12:
+                        d[w] = alt
+                        sigma[w] = sigma[v]
+                        pred[w] = [v]
+                        heapq.heappush(heap, (alt, w))
+                    elif math.isclose(alt, d[w], rel_tol=1e-9, abs_tol=1e-12):
+                        sigma[w] += sigma[v]
+                        pred[w].append(v)
+        else:
+            q: deque[str] = deque([s])
+            while q:
+                v = q.popleft()
+                stack.append(v)
+
+                for edge in graph.outgoing_edges(v):
+                    w = edge.target
+                    if not graph.contains_node(w):
+                        continue
+                    if d[w] == float("inf"):
+                        d[w] = d[v] + 1.0
+                        q.append(w)
+                    if math.isclose(d[w], d[v] + 1.0, rel_tol=1e-9, abs_tol=1e-12):
+                        sigma[w] += sigma[v]
+                        pred[w].append(v)
 
         delta: Dict[str, float] = {w: 0.0 for w in nodes}
         while stack:

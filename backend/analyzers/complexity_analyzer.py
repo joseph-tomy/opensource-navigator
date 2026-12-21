@@ -130,8 +130,6 @@ def analyze_file_complexity(file_ir: FileIR) -> FileComplexitySummary:
     avg_params = ((total_func_params + total_method_params) / total_items) if total_items > 0 else 0.0
 
     file_cyclomatic = file_func_complexity + file_method_complexity
-    if file_cyclomatic == 0:
-        file_cyclomatic = 1
 
     return FileComplexitySummary(
         file_id=file_ir.id,

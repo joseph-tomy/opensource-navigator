@@ -115,10 +115,6 @@ def shortest_path(
             hop_count=0,
         )
 
-    edges_by_source: Dict[str, List] = {}
-    for edge in graph.all_edges():
-        edges_by_source.setdefault(edge.source, []).append(edge)
-
     # Dijkstra Algorithm (Weighted)
     if weighted:
         # Priority queue stores (cost, current_node_id, path_list)
@@ -142,7 +138,7 @@ def shortest_path(
             if curr_cost > visited_costs.get(curr_id, float("inf")):
                 continue
 
-            outgoing_edges = edges_by_source.get(curr_id, [])
+            outgoing_edges = graph.outgoing_edges(curr_id)
             if allowed_types is not None:
                 outgoing_edges = [
                     e for e in outgoing_edges
@@ -184,7 +180,7 @@ def shortest_path(
                     hop_count=len(curr_path) - 1,
                 )
 
-            outgoing_edges = edges_by_source.get(curr_id, [])
+            outgoing_edges = graph.outgoing_edges(curr_id)
             if allowed_types is not None:
                 outgoing_edges = [
                     e for e in outgoing_edges
@@ -277,10 +273,6 @@ def find_paths(
 
     allowed_types = _normalize_edge_types(edge_types)
 
-    edges_by_source: Dict[str, List] = {}
-    for edge in graph.all_edges():
-        edges_by_source.setdefault(edge.source, []).append(edge)
-
     discovered_paths: List[PathResult] = []
 
     def _dfs_find_paths(curr_id: str, path: List[str], current_cost: float, current_depth: int):
@@ -304,7 +296,7 @@ def find_paths(
         if current_depth >= max_depth:
             return
 
-        outgoing_edges = edges_by_source.get(curr_id, [])
+        outgoing_edges = graph.outgoing_edges(curr_id)
         if allowed_types is not None:
             outgoing_edges = [
                 e for e in outgoing_edges

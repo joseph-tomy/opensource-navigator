@@ -10,16 +10,12 @@ Parses JavaScript source code (.js) to extract structural metadata:
 import re
 from pathlib import Path
 
+from analyzers._comment_stripper import count_code_lines, prepare_code
+
 
 def parse_js_file(file_path: str) -> dict:
     """
-    Parse a JavaScript file and extract imports, classes, and functions.
-
-    Args:
-        file_path (str): Path to the JavaScript file.
-
-    Returns:
-        dict: Standardized AST report matching Python's AST parser output.
+    Parse a JavaScript file and extract imports, classes, functions, and LOC metadata.
     """
     path = Path(file_path)
 
@@ -29,54 +25,45 @@ def parse_js_file(file_path: str) -> dict:
     with open(path, "r", encoding="utf-8", errors="ignore") as file:
         code = file.read()
 
+    no_comments, code_clean = prepare_code(code, style="c")
+
     report = {
         "file_name": path.name,
         "imports": [],
         "classes": [],
-        "functions": []
+        "functions": [],
+        "metadata": {"lines_of_code": count_code_lines(code)},
     }
 
-    # ----------------------------------------------------
-    # 1. Extract Imports
-    # ----------------------------------------------------
-    # Matches: import ... from 'module' OR import 'module'
+    # 1. Extract Imports (comments stripped, strings preserved)
     es6_import_pattern = r'''import\s+(?:[\w*\s{},$]+\s+from\s+)?['"]([^'"]+)['"]'''
-    for match in re.finditer(es6_import_pattern, code):
+    for match in re.finditer(es6_import_pattern, no_comments):
         module_name = match.group(1)
         if module_name not in report["imports"]:
             report["imports"].append(module_name)
 
-    # Matches: require('module')
     cjs_import_pattern = r'''require\s*\(\s*['"]([^'"]+)['"]\s*\)'''
-    for match in re.finditer(cjs_import_pattern, code):
+    for match in re.finditer(cjs_import_pattern, no_comments):
         module_name = match.group(1)
         if module_name not in report["imports"]:
             report["imports"].append(module_name)
 
-    # ----------------------------------------------------
-    # 2. Extract Classes
-    # ----------------------------------------------------
-    # Matches: class ClassName [extends ParentClass]
-    # Matches: [export] class ClassName [extends ParentClass]
+    # 2. Extract Classes (comments and strings stripped)
     class_pattern = r'''(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][A-Za-z0-9_$]*)'''
-    for match in re.finditer(class_pattern, code):
+    for match in re.finditer(class_pattern, code_clean):
         class_name = match.group(1)
         if class_name not in report["classes"]:
             report["classes"].append(class_name)
 
-    # ----------------------------------------------------
-    # 3. Extract Functions
-    # ----------------------------------------------------
-    # Standard & Async functions: function funcName(...) / async function funcName(...)
+    # 3. Extract Functions (comments and strings stripped)
     func_decl_pattern = r'''(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*([A-Za-z_$][A-Za-z0-9_$]*)'''
-    for match in re.finditer(func_decl_pattern, code):
+    for match in re.finditer(func_decl_pattern, code_clean):
         func_name = match.group(1)
         if func_name and func_name not in report["functions"]:
             report["functions"].append(func_name)
 
-    # Arrow functions / Function expressions: const/let/var funcName = (async) (...) => / function(...)
     func_expr_pattern = r'''(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>'''
-    for match in re.finditer(func_expr_pattern, code):
+    for match in re.finditer(func_expr_pattern, code_clean):
         func_name = match.group(1)
         if func_name not in report["functions"]:
             report["functions"].append(func_name)

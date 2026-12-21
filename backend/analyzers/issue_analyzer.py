@@ -8,6 +8,7 @@ and returning structured match scores with human-readable explanations.
 """
 
 from dataclasses import dataclass, field
+import hashlib
 import re
 from typing import Dict, List, Optional, Set
 
@@ -232,8 +233,9 @@ def analyze(repo_ir: RepositoryIR, issue_description: str, validate: bool = True
             if cmt_intersection:
                 score = len(cmt_intersection) * 2.0
                 reason = f"Comment matches keywords: {', '.join(sorted(cmt_intersection))}"
+                cmt_digest = hashlib.sha256(cmt.content.encode("utf-8")).hexdigest()[:12]
                 symbol_match = SymbolMatch(
-                    symbol_id=f"comment_{file_ir.id}_{hash(cmt.content)}",
+                    symbol_id=f"comment_{file_ir.id}_{cmt_digest}",
                     symbol_name="Comment",
                     qualified_name=f"{file_ir.relative_path}:comment",
                     symbol_type="comment",

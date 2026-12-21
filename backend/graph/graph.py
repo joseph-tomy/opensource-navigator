@@ -43,7 +43,7 @@ class RepositoryGraph:
         self._nodes_by_name: Dict[str, List[GraphNode]] = {}
 
         if HAS_NETWORKX:
-            self._nx_graph = nx.DiGraph()
+            self._nx_graph = nx.MultiDiGraph()
         else:
             self._nx_graph = None
 
@@ -149,7 +149,15 @@ class RepositoryGraph:
 
         if HAS_NETWORKX:
             rel_val = edge.relationship_type.value if hasattr(edge.relationship_type, "value") else str(edge.relationship_type)
-            self._nx_graph.add_edge(edge.source, edge.target, key=edge.id, weight=edge.weight, relationship=rel_val)
+            cost_val = 1.0 / max(edge.weight, 0.01)
+            self._nx_graph.add_edge(
+                edge.source,
+                edge.target,
+                key=edge.id,
+                weight=edge.weight,
+                cost=cost_val,
+                relationship=rel_val,
+            )
 
     def remove_edge(self, edge_id: str) -> None:
         """
@@ -183,10 +191,8 @@ class RepositoryGraph:
             if not self._edge_lookup[key]:
                 del self._edge_lookup[key]
 
-        if HAS_NETWORKX and self._nx_graph.has_edge(edge.source, edge.target):
-            # If no more edges remain between source and target, remove networkx edge
-            if key not in self._edge_lookup:
-                self._nx_graph.remove_edge(edge.source, edge.target)
+        if HAS_NETWORKX and self._nx_graph.has_edge(edge.source, edge.target, key=edge_id):
+            self._nx_graph.remove_edge(edge.source, edge.target, key=edge_id)
 
     def find_node(self, node_id: str) -> Optional[GraphNode]:
         """Find a node by its unique ID."""

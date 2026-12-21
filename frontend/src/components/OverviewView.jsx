@@ -136,7 +136,9 @@ export default function OverviewView({
                 <Boxes size={24} />
               </div>
               <div>
-                <div className="metric-val">{report.complexity_analysis?.total_classes || 0}</div>
+                <div className="metric-val">
+                  {(report.complexity_analysis?.total_classes || 0) + (report.complexity_analysis?.total_interfaces || 0)}
+                </div>
                 <div className="metric-label">Total Classes & Interfaces</div>
               </div>
             </div>

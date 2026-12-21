@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Sparkles, FileText, CheckCircle2, Network, Sliders } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:8000';
-
-export default function VectorSearchView({ report }) {
+export default function VectorSearchView({ report, API_BASE_URL = 'http://localhost:8000' }) {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -228,13 +226,13 @@ export default function VectorSearchView({ report }) {
                   {/* Weighted Formula Score Breakdown Bar */}
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
                     <span style={{ fontSize: '0.78rem', background: 'rgba(6, 182, 212, 0.12)', color: 'var(--cyan)', padding: '2px 8px', borderRadius: '10px', border: '1px solid rgba(6, 182, 212, 0.25)' }}>
-                      0.6 × Semantic: {semScore}
+                      {breakdown.weights?.semantic ?? wSemantic} × Semantic: {semScore}
                     </span>
                     <span style={{ fontSize: '0.78rem', background: 'rgba(245, 158, 11, 0.12)', color: 'var(--amber)', padding: '2px 8px', borderRadius: '10px', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-                      0.2 × Existing AST: {extScore}
+                      {breakdown.weights?.existing ?? wExisting} × Existing AST: {extScore}
                     </span>
                     <span style={{ fontSize: '0.78rem', background: 'rgba(99, 102, 241, 0.12)', color: 'var(--indigo-light)', padding: '2px 8px', borderRadius: '10px', border: '1px solid rgba(99, 102, 241, 0.25)' }}>
-                      0.2 × Graph Rel: {grScore}
+                      {breakdown.weights?.graph ?? wGraph} × Graph Rel: {grScore}
                     </span>
                   </div>
 

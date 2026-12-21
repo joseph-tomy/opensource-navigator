@@ -9,6 +9,7 @@ line numbers, source code snippets, and metadata.
 """
 
 import hashlib
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -92,6 +93,40 @@ def extract_code_snippet(file_lines: List[str], start_line: Optional[int], end_l
     return "".join(snippet_lines).strip()
 
 
+def _find_symbol_span(
+    file_lines: List[str],
+    symbol_name: str,
+    symbol_type: str,
+    start_line: Optional[int],
+    end_line: Optional[int],
+) -> tuple[int, int]:
+    """Return a sensible (start_line, end_line) span when parsers omit line metadata."""
+    if not file_lines:
+        return (start_line or 1, end_line or start_line or 1)
+
+    if start_line is not None and end_line is not None and end_line >= start_line:
+        return (start_line, end_line)
+
+    if start_line is not None:
+        return (start_line, min(len(file_lines), start_line + 14))
+
+    # Locate the declaration line for symbol_name if line numbers were not supplied
+    short_name = symbol_name.split(".")[-1]
+    escaped = re.escape(short_name)
+    if symbol_type == "class":
+        pattern = re.compile(rf"\b(class|struct|enum|module|trait)\s+{escaped}\b")
+    elif symbol_type == "interface":
+        pattern = re.compile(rf"\b(interface|type)\s+{escaped}\b")
+    else:
+        pattern = re.compile(rf"\b(def|function|func)\s+(?:self\.)?{escaped}\b|\b(const|let|var)\s+{escaped}\s*=")
+
+    for idx, line in enumerate(file_lines, start=1):
+        if pattern.search(line):
+            return (idx, min(len(file_lines), idx + 14))
+
+    return (1, min(len(file_lines), 20))
+
+
 def generate_code_chunks(repo_ir: RepositoryIR) -> List[CodeChunk]:
     """
     Generate symbol-aware code chunks from a RepositoryIR instance.
@@ -109,8 +144,7 @@ def generate_code_chunks(repo_ir: RepositoryIR) -> List[CodeChunk]:
 
         # 1. Extract Class Chunks
         for cls in file_ir.classes:
-            s_line = cls.start_line if cls.start_line is not None else 1
-            e_line = cls.end_line if cls.end_line is not None else s_line
+            s_line, e_line = _find_symbol_span(file_lines, cls.name, "class", cls.start_line, cls.end_line)
             code_text = extract_code_snippet(file_lines, s_line, e_line)
             chunk = CodeChunk(
                 chunk_id=_generate_chunk_id(file_ir.relative_path, cls.name, s_line),
@@ -131,10 +165,9 @@ def generate_code_chunks(repo_ir: RepositoryIR) -> List[CodeChunk]:
 
             # 2. Extract Method Chunks inside Classes (e.g. AuthService.login)
             for m in cls.methods:
-                ms_line = m.start_line if m.start_line is not None else s_line
-                me_line = m.end_line if m.end_line is not None else ms_line
-                m_code_text = extract_code_snippet(file_lines, ms_line, me_line)
                 method_symbol = f"{cls.name}.{m.name}"
+                ms_line, me_line = _find_symbol_span(file_lines, method_symbol, "method", m.start_line, m.end_line)
+                m_code_text = extract_code_snippet(file_lines, ms_line, me_line)
                 m_chunk = CodeChunk(
                     chunk_id=_generate_chunk_id(file_ir.relative_path, method_symbol, ms_line),
                     file_path=file_ir.relative_path,
@@ -155,8 +188,7 @@ def generate_code_chunks(repo_ir: RepositoryIR) -> List[CodeChunk]:
 
         # 3. Extract Standalone Function Chunks
         for fn in file_ir.functions:
-            fns_line = fn.start_line if fn.start_line is not None else 1
-            fne_line = fn.end_line if fn.end_line is not None else fns_line
+            fns_line, fne_line = _find_symbol_span(file_lines, fn.name, "function", fn.start_line, fn.end_line)
             fn_code_text = extract_code_snippet(file_lines, fns_line, fne_line)
             fn_chunk = CodeChunk(
                 chunk_id=_generate_chunk_id(file_ir.relative_path, fn.name, fns_line),
@@ -177,8 +209,7 @@ def generate_code_chunks(repo_ir: RepositoryIR) -> List[CodeChunk]:
 
         # 4. Extract Interface Chunks
         for iface in file_ir.interfaces:
-            ifs_line = iface.start_line if iface.start_line is not None else 1
-            ife_line = iface.end_line if iface.end_line is not None else ifs_line
+            ifs_line, ife_line = _find_symbol_span(file_lines, iface.name, "interface", iface.start_line, iface.end_line)
             iface_code_text = extract_code_snippet(file_lines, ifs_line, ife_line)
             iface_chunk = CodeChunk(
                 chunk_id=_generate_chunk_id(file_ir.relative_path, iface.name, ifs_line),

@@ -55,8 +55,8 @@ def find_dependencies(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         return []
     dep_targets: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.source == node_id and edge.relationship_type in (EdgeType.IMPORTS, EdgeType.DEPENDS_ON):
+    for edge in graph.outgoing_edges(node_id):
+        if edge.relationship_type in (EdgeType.IMPORTS, EdgeType.DEPENDS_ON):
             node = graph.find_node(edge.target)
             if node:
                 dep_targets.append(node)
@@ -68,8 +68,8 @@ def find_dependents(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         return []
     dep_sources: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.target == node_id and edge.relationship_type in (EdgeType.IMPORTS, EdgeType.DEPENDS_ON):
+    for edge in graph.incoming_edges(node_id):
+        if edge.relationship_type in (EdgeType.IMPORTS, EdgeType.DEPENDS_ON):
             node = graph.find_node(edge.source)
             if node:
                 dep_sources.append(node)
@@ -81,8 +81,8 @@ def find_callers(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         return []
     callers: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.target == node_id and edge.relationship_type == EdgeType.CALLS:
+    for edge in graph.incoming_edges(node_id):
+        if edge.relationship_type == EdgeType.CALLS:
             node = graph.find_node(edge.source)
             if node:
                 callers.append(node)
@@ -94,8 +94,8 @@ def find_callees(graph: RepositoryGraph, node_id: str) -> List[GraphNode]:
     if not graph.contains_node(node_id):
         return []
     callees: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.source == node_id and edge.relationship_type == EdgeType.CALLS:
+    for edge in graph.outgoing_edges(node_id):
+        if edge.relationship_type == EdgeType.CALLS:
             node = graph.find_node(edge.target)
             if node:
                 callees.append(node)
@@ -107,8 +107,8 @@ def find_children(graph: RepositoryGraph, parent_id: str) -> List[GraphNode]:
     if not graph.contains_node(parent_id):
         return []
     children: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.source == parent_id and edge.relationship_type in (EdgeType.CONTAINS, EdgeType.DECLARES):
+    for edge in graph.outgoing_edges(parent_id):
+        if edge.relationship_type in (EdgeType.CONTAINS, EdgeType.DECLARES):
             node = graph.find_node(edge.target)
             if node:
                 children.append(node)
@@ -120,8 +120,8 @@ def find_parents(graph: RepositoryGraph, child_id: str) -> List[GraphNode]:
     if not graph.contains_node(child_id):
         return []
     parents: List[GraphNode] = []
-    for edge in graph.all_edges():
-        if edge.target == child_id and edge.relationship_type in (EdgeType.CONTAINS, EdgeType.DECLARES):
+    for edge in graph.incoming_edges(child_id):
+        if edge.relationship_type in (EdgeType.CONTAINS, EdgeType.DECLARES):
             node = graph.find_node(edge.source)
             if node:
                 parents.append(node)

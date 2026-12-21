@@ -188,7 +188,12 @@ class GraphBuilder:
                 )
                 self._add_node_if_absent(fn_node)
 
-        # PASS 2: Add Edges with robust dot-notation module matching
+        # Build symbol name lookup for CALLS / INHERITS / IMPLEMENTS resolution
+        symbol_ids_by_name: Dict[str, List[str]] = {}
+        for sym in repo_ir.symbols:
+            symbol_ids_by_name.setdefault(sym.name, []).append(sym.id)
+
+        # PASS 2: Add Edges with resolved dependencies, inheritance, and calls
         for file_ir in repo_ir.files:
             # Repository CONTAINS File
             self._add_edge_if_absent(
@@ -250,6 +255,32 @@ class GraphBuilder:
                     )
                 )
 
+                for base in cls.base_classes:
+                    for target_id in symbol_ids_by_name.get(base, []):
+                        if target_id != cls.id and self._graph.contains_node(target_id):
+                            self._add_edge_if_absent(
+                                GraphEdge(
+                                    id=f"edge_{cls.id}_inherits_{target_id}",
+                                    source=cls.id,
+                                    target=target_id,
+                                    relationship_type=EdgeType.INHERITS,
+                                )
+                            )
+                            break
+
+                for iface in cls.implemented_interfaces:
+                    for target_id in symbol_ids_by_name.get(iface, []):
+                        if target_id != cls.id and self._graph.contains_node(target_id):
+                            self._add_edge_if_absent(
+                                GraphEdge(
+                                    id=f"edge_{cls.id}_implements_{target_id}",
+                                    source=cls.id,
+                                    target=target_id,
+                                    relationship_type=EdgeType.IMPLEMENTS,
+                                )
+                            )
+                            break
+
                 for m in cls.methods:
                     self._add_edge_if_absent(
                         GraphEdge(
@@ -261,8 +292,13 @@ class GraphBuilder:
                     )
 
                     for call in m.calls:
-                        callee_id = call.callee_id or f"func:{call.callee}"
-                        if self._graph.contains_node(callee_id):
+                        callee_id = call.callee_id if (call.callee_id and self._graph.contains_node(call.callee_id)) else None
+                        if not callee_id:
+                            for cand_id in symbol_ids_by_name.get(call.callee, []):
+                                if cand_id != m.id and self._graph.contains_node(cand_id):
+                                    callee_id = cand_id
+                                    break
+                        if callee_id:
                             self._add_edge_if_absent(
                                 GraphEdge(
                                     id=f"edge_{m.id}_calls_{callee_id}",
@@ -295,8 +331,13 @@ class GraphBuilder:
                 )
 
                 for call in fn.calls:
-                    callee_id = call.callee_id or f"func:{call.callee}"
-                    if self._graph.contains_node(callee_id):
+                    callee_id = call.callee_id if (call.callee_id and self._graph.contains_node(call.callee_id)) else None
+                    if not callee_id:
+                        for cand_id in symbol_ids_by_name.get(call.callee, []):
+                            if cand_id != fn.id and self._graph.contains_node(cand_id):
+                                callee_id = cand_id
+                                break
+                    if callee_id:
                         self._add_edge_if_absent(
                             GraphEdge(
                                 id=f"edge_{fn.id}_calls_{callee_id}",

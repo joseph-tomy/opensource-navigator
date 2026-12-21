@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES
 from analyzers.file_scanner import scan_repository
@@ -133,6 +134,16 @@ class RepositoryAnalysisResult:
         }
 
 
+def is_github_url(url: str) -> bool:
+    """Strictly check whether a string is a valid GitHub repository URL."""
+    if not url:
+        return False
+    if url.startswith("git@github.com:"):
+        return True
+    parsed = urlparse(url.strip())
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in {"github.com", "www.github.com"}
+
+
 def validate_repository_path(repo_path: str) -> Path:
     """
     Validate that the repository path exists, is a directory, and prevents path traversal attacks.
@@ -146,7 +157,7 @@ def validate_repository_path(repo_path: str) -> Path:
     Raises:
         AnalysisPipelineError: If path is invalid or untrusted.
     """
-    if repo_path.startswith("https://github.com") or repo_path.startswith("git@github.com"):
+    if is_github_url(repo_path):
         logger.info(f"Cloning remote GitHub repository: {repo_path}")
         try:
             from services.github_service import GitHubServiceError

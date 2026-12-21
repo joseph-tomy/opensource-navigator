@@ -149,6 +149,7 @@ export default function App() {
       {/* TAB 2: FILE EXPLORER */}
       {activeTab === 'explorer' && (
         <FileExplorerView 
+          key={analysisReport?.repository_id || 'empty'}
           report={analysisReport}
         />
       )}
@@ -156,6 +157,7 @@ export default function App() {
       {/* TAB 3: REPOSITORY GRAPH */}
       {activeTab === 'graph' && (
         <RepositoryGraphView 
+          key={analysisReport?.repository_id || 'empty'}
           graphData={graphData}
           report={analysisReport}
         />
@@ -164,6 +166,7 @@ export default function App() {
       {/* TAB 4: DEPENDENCY & IMPACT VIEW */}
       {activeTab === 'impact' && (
         <ImpactView 
+          key={analysisReport?.repository_id || 'empty'}
           report={analysisReport}
           API_BASE_URL={API_BASE_URL}
         />
@@ -172,7 +175,9 @@ export default function App() {
       {/* TAB 5: AI VECTOR SEARCH (FAISS) */}
       {activeTab === 'search' && (
         <VectorSearchView 
+          key={analysisReport?.repository_id || 'empty'}
           report={analysisReport}
+          API_BASE_URL={API_BASE_URL}
         />
       )}
     </div>

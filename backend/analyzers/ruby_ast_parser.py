@@ -10,16 +10,12 @@ Parses Ruby source code (.rb) to extract structural metadata:
 import re
 from pathlib import Path
 
+from analyzers._comment_stripper import count_code_lines, prepare_code
+
 
 def parse_ruby_file(file_path: str) -> dict:
     """
-    Parse a Ruby file and extract imports, classes/modules, and methods.
-
-    Args:
-        file_path (str): Path to the Ruby file.
-
-    Returns:
-        dict: Standardized AST report matching Python's AST parser output.
+    Parse a Ruby file and extract imports, classes/modules, methods, and LOC metadata.
     """
     path = Path(file_path)
 
@@ -29,39 +25,33 @@ def parse_ruby_file(file_path: str) -> dict:
     with open(path, "r", encoding="utf-8", errors="ignore") as file:
         code = file.read()
 
+    no_comments, code_clean = prepare_code(code, style="ruby")
+
     report = {
         "file_name": path.name,
         "imports": [],
         "classes": [],
-        "functions": []
+        "functions": [],
+        "metadata": {"lines_of_code": count_code_lines(code)},
     }
 
-    # ----------------------------------------------------
-    # 1. Extract Imports
-    # ----------------------------------------------------
-    # Matches: require 'lib' OR require_relative 'lib'
+    # 1. Extract Imports (comments stripped, strings preserved)
     require_pattern = r'''(?:require|require_relative)\s*\(?\s*['"]([^'"]+)['"]\s*\)?'''
-    for match in re.finditer(require_pattern, code):
+    for match in re.finditer(require_pattern, no_comments):
         lib_name = match.group(1)
         if lib_name not in report["imports"]:
             report["imports"].append(lib_name)
 
-    # ----------------------------------------------------
-    # 2. Extract Classes & Modules
-    # ----------------------------------------------------
-    # Matches: class ClassName [< Parent] OR module ModuleName
+    # 2. Extract Classes & Modules (comments and strings stripped)
     type_pattern = r'''(?:class|module)\s+([A-Z][A-Za-z0-9_:]*)'''
-    for match in re.finditer(type_pattern, code):
+    for match in re.finditer(type_pattern, code_clean):
         class_name = match.group(1)
         if class_name not in report["classes"]:
             report["classes"].append(class_name)
 
-    # ----------------------------------------------------
-    # 3. Extract Methods / Functions
-    # ----------------------------------------------------
-    # Matches: def method_name OR def self.method_name
+    # 3. Extract Methods / Functions (comments and strings stripped)
     def_pattern = r'''def\s+(?:self\.)?([A-Za-z0-9_!?]+)'''
-    for match in re.finditer(def_pattern, code):
+    for match in re.finditer(def_pattern, code_clean):
         func_name = match.group(1)
         if func_name not in report["functions"]:
             report["functions"].append(func_name)

@@ -9,7 +9,7 @@ Edges capture structural, dependency, and call relationships between nodes.
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 
 class EdgeType(str, Enum):
@@ -51,14 +51,16 @@ class GraphEdge:
     source: str  # source node ID
     target: str  # target node ID
     relationship_type: EdgeType
-    weight: float = 1.0
+    weight: Optional[float] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
-        # Automatically assign default weight if relationship_type is in DEFAULT_EDGE_WEIGHTS and weight is 1.0
-        if isinstance(self.relationship_type, EdgeType) and self.relationship_type in DEFAULT_EDGE_WEIGHTS:
-            if self.weight == 1.0:
+        # Assign default weight only when caller did not explicitly provide one
+        if self.weight is None:
+            if isinstance(self.relationship_type, EdgeType) and self.relationship_type in DEFAULT_EDGE_WEIGHTS:
                 self.weight = DEFAULT_EDGE_WEIGHTS[self.relationship_type]
+            else:
+                self.weight = 1.0
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert GraphEdge to a dictionary representation."""

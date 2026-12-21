@@ -99,18 +99,13 @@ def bfs(
 
     queue = deque([(start_node_id, 0)])
 
-    # Pre-index outgoing edges per node for performance
-    edges_by_source = {}
-    for edge in graph.all_edges():
-        edges_by_source.setdefault(edge.source, []).append(edge)
-
     while queue:
         curr_id, curr_depth = queue.popleft()
 
         if max_depth is not None and curr_depth >= max_depth:
             continue
 
-        outgoing_edges = edges_by_source.get(curr_id, [])
+        outgoing_edges = graph.outgoing_edges(curr_id)
 
         # Filter edges by type if specified
         if allowed_types is not None:
@@ -178,10 +173,6 @@ def dfs(
     visited_set: Set[str] = set()
     depth_map: Dict[str, int] = {}
 
-    edges_by_source = {}
-    for edge in graph.all_edges():
-        edges_by_source.setdefault(edge.source, []).append(edge)
-
     # Stack stores (node_id, depth)
     stack: List[tuple[str, int]] = [(start_node_id, 0)]
 
@@ -199,7 +190,7 @@ def dfs(
         if max_depth is not None and curr_depth >= max_depth:
             continue
 
-        outgoing_edges = edges_by_source.get(curr_id, [])
+        outgoing_edges = graph.outgoing_edges(curr_id)
         if allowed_types is not None:
             outgoing_edges = [
                 e for e in outgoing_edges
@@ -275,10 +266,6 @@ def weighted_traversal(
     depth_map: Dict[str, int] = {}
     score_map: Dict[str, float] = {}
 
-    edges_by_source = {}
-    for edge in graph.all_edges():
-        edges_by_source.setdefault(edge.source, []).append(edge)
-
     while heap:
         if max_nodes is not None and len(visited_ids) >= max_nodes:
             break
@@ -298,7 +285,7 @@ def weighted_traversal(
         if max_depth is not None and curr_depth >= max_depth:
             continue
 
-        outgoing_edges = edges_by_source.get(curr_id, [])
+        outgoing_edges = graph.outgoing_edges(curr_id)
         for edge in outgoing_edges:
             if edge.weight < min_edge_weight:
                 continue

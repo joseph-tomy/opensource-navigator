@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   Network, 
   ZoomIn, 
   ZoomOut, 
   RotateCcw, 
   Filter, 
-  ArrowRight,
-  GitCommit,
-  CheckCircle2
+  GitCommit
 } from 'lucide-react';
 
 export default function RepositoryGraphView({ graphData, report }) {
@@ -15,8 +13,29 @@ export default function RepositoryGraphView({ graphData, report }) {
   const [selectedNode, setSelectedNode] = useState(null);
   const [edgeFilter, setEdgeFilter] = useState('ALL');
 
-  const nodes = graphData?.nodes || report?.graph?.nodes || [];
-  const edges = graphData?.edges || report?.graph?.edges || [];
+  const nodes = useMemo(() => graphData?.nodes || report?.graph?.nodes || [], [graphData, report]);
+  const edges = useMemo(() => graphData?.edges || report?.graph?.edges || [], [graphData, report]);
+
+  // Filter edges based on dropdown
+  const filteredEdges = useMemo(() => edges.filter(e => {
+    if (edgeFilter === 'ALL') return true;
+    const rel = e.relationship_type || e.type || '';
+    return rel.toUpperCase() === edgeFilter;
+  }), [edges, edgeFilter]);
+
+  const activeNode = selectedNode || nodes[0];
+
+  // Memoize ID -> name lookup map
+  const nodeMap = useMemo(
+    () => new Map(nodes.map(n => [n.id, n.name || n.relative_path || n.id])),
+    [nodes]
+  );
+  const getNodeName = (id) => nodeMap.get(id) || id;
+
+  const outgoingConnections = useMemo(() => {
+    if (!activeNode) return [];
+    return filteredEdges.filter(e => e.source === activeNode.id);
+  }, [filteredEdges, activeNode]);
 
   if (!nodes || nodes.length === 0) {
     return (
@@ -29,19 +48,6 @@ export default function RepositoryGraphView({ graphData, report }) {
       </div>
     );
   }
-
-  // Filter edges based on dropdown
-  const filteredEdges = edges.filter(e => {
-    if (edgeFilter === 'ALL') return true;
-    const rel = e.relationship_type || e.type || '';
-    return rel.toUpperCase() === edgeFilter;
-  });
-
-  const activeNode = selectedNode || nodes[0];
-
-  // Helper to resolve node ID to human readable node name or file path
-  const nodeMap = new Map((nodes || []).map(n => [n.id, n.name || n.relative_path || n.id]));
-  const getNodeName = (id) => nodeMap.get(id) || id;
 
 
   // Helper to color node by type
@@ -179,10 +185,10 @@ export default function RepositoryGraphView({ graphData, report }) {
               {/* Outgoing Edges from this node */}
               <div style={{ marginTop: '0.5rem' }}>
                 <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
-                  Outgoing Connections ({edges.filter(e => e.source === activeNode.id && (edgeFilter === 'ALL' || (e.relationship_type || e.type || '').toUpperCase() === edgeFilter)).length})
+                  Outgoing Connections ({outgoingConnections.length})
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
-                  {edges.filter(e => e.source === activeNode.id && (edgeFilter === 'ALL' || (e.relationship_type || e.type || '').toUpperCase() === edgeFilter)).map((e, idx) => (
+                  {outgoingConnections.map((e, idx) => (
                     <div key={idx} style={{ fontSize: '0.8rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', padding: '0.35rem 0.5rem', background: 'rgba(217, 107, 82, 0.12)', borderRadius: '4px' }}>
                       → {e.relationship_type || e.type}: <span style={{ color: 'var(--text-bright)', fontWeight: 600 }}>{getNodeName(e.target)}</span>
                     </div>
