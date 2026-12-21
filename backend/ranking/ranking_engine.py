@@ -8,8 +8,15 @@ Formula:
 Final Score = 0.6 * Semantic Score + 0.2 * Existing Score + 0.2 * Graph Relevance
 """
 
+from dataclasses import asdict
 from typing import Any, Dict, List, Optional
-from services.analysis_service import run_repository_analysis, search_repository_code
+from analyzers.issue_analyzer import analyze as analyze_issue
+from services.analysis_service import (
+    get_cached_analysis,
+    get_cached_ir,
+    run_repository_analysis,
+    search_repository_code,
+)
 
 
 def compute_hybrid_score(
@@ -63,9 +70,21 @@ def rank_repository_hybrid(
     if not query or not query.strip():
         return []
 
-    # 1. Ensure repository is analyzed and cached in memory
-    analysis_result = run_repository_analysis(repo_id_or_path, issue_description=query)
-    repo_id = analysis_result.repository_id
+    # 1. Reuse cached repository analysis/IR if available; only run full pipeline on cache miss
+    analysis_result = get_cached_analysis(repo_id_or_path)
+    repo_ir = get_cached_ir(repo_id_or_path) if analysis_result else None
+
+    if analysis_result and repo_ir:
+        repo_id = analysis_result.repository_id
+        issue_report_obj = analyze_issue(repo_ir, query)
+        ranking_items = [
+            match.to_dict() if hasattr(match, "to_dict") else asdict(match)
+            for match in issue_report_obj.top_matched_symbols
+        ]
+    else:
+        analysis_result = run_repository_analysis(repo_id_or_path, issue_description=query)
+        repo_id = analysis_result.repository_id
+        ranking_items = analysis_result.ranking or []
 
     # 2. Get FAISS Semantic Vector Search Results + Graph Context
     semantic_results = search_repository_code(repo_id, query=query, top_k=max(top_k * 2, 10))
@@ -75,12 +94,18 @@ def rank_repository_hybrid(
 
     existing_ranking_map: Dict[str, float] = {}
 
-    if analysis_result.ranking:
-        max_ext_score = max((item.get("final_score", 1.0) for item in analysis_result.ranking), default=1.0)
-        for item in analysis_result.ranking:
-            f_name = item.get("file", "")
-            raw_s = item.get("final_score", 0.0)
-            existing_ranking_map[f_name] = round(raw_s / max_ext_score, 4) if max_ext_score > 0 else 0.5
+    if ranking_items:
+        scores = [
+            item.get("final_score") if "final_score" in item else item.get("match_score", 0.0)
+            for item in ranking_items
+        ]
+        max_ext_score = max(scores, default=1.0)
+        for item in ranking_items:
+            f_name = item.get("file") or item.get("file_path", "")
+            raw_s = item.get("final_score") if "final_score" in item else item.get("match_score", 0.0)
+            norm_s = round(raw_s / max_ext_score, 4) if max_ext_score > 0 else 0.5
+            if f_name and norm_s > existing_ranking_map.get(f_name, -1.0):
+                existing_ranking_map[f_name] = norm_s
 
 
     hybrid_results: List[Dict[str, Any]] = []

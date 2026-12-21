@@ -57,14 +57,9 @@ export default function App() {
       const data = await res.json();
       setAnalysisReport(data);
 
-      // Fetch Graph Data
-      if (data.repository_id || data.repository_name) {
-        const repoId = data.repository_id || data.repository_name;
-        const graphRes = await fetch(`${API_BASE_URL}/repository/${repoId}/graph?format=standard`);
-        if (graphRes.ok) {
-          const gData = await graphRes.json();
-          setGraphData(gData);
-        }
+      // Reuse graph payload already returned by /repository/analyze
+      if (data.graph) {
+        setGraphData(data.graph);
       }
     } catch (err) {
       setError(err.message || 'Failed to analyze repository');

@@ -64,13 +64,14 @@ def _tokenize(text: str) -> Set[str]:
     return set(re.findall(r"[a-zA-Z0-9_]+", text.lower()))
 
 
-def analyze(repo_ir: RepositoryIR, issue_description: str) -> IssueMatchReport:
+def analyze(repo_ir: RepositoryIR, issue_description: str, validate: bool = True) -> IssueMatchReport:
     """
     Analyze an issue description against a RepositoryIR to locate relevant symbols and files.
 
     Args:
         repo_ir (RepositoryIR): The complete repository Intermediate Representation.
         issue_description (str): Natural language bug report, ticket title, or query.
+        validate (bool): Whether to validate repo_ir before analysis.
 
     Returns:
         IssueMatchReport: Ranked symbols and files with match scores and explanations.
@@ -84,10 +85,11 @@ def analyze(repo_ir: RepositoryIR, issue_description: str) -> IssueMatchReport:
     if not isinstance(issue_description, str) or not issue_description.strip():
         raise IssueAnalysisError("Issue description must be a non-empty string.")
 
-    try:
-        validate_repository_ir(repo_ir)
-    except Exception as e:
-        raise IssueAnalysisError(f"Invalid RepositoryIR provided to Issue Analyzer: {e}") from e
+    if validate:
+        try:
+            validate_repository_ir(repo_ir)
+        except Exception as e:
+            raise IssueAnalysisError(f"Invalid RepositoryIR provided to Issue Analyzer: {e}") from e
 
     issue_tokens = _tokenize(issue_description)
     if not issue_tokens:

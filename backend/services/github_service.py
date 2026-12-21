@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES
+from config import REPOSITORIES_DIR, SUPPORTED_LANGUAGES, is_ignored_dir
 
 
 class GitHubServiceError(Exception):
@@ -23,9 +23,11 @@ def _has_source_files(directory: Path) -> bool:
     """Check if directory contains at least one supported source code file."""
     if not directory.exists():
         return False
-    for p in directory.rglob("*"):
-        if p.is_file() and p.suffix.lower() in SUPPORTED_LANGUAGES:
-            if not any(part in {".git", "node_modules", "venv", "__pycache__", "dist", "build"} for part in p.parts):
+    supported = {ext.lower() for ext in SUPPORTED_LANGUAGES}
+    for _, dirnames, filenames in os.walk(directory):
+        dirnames[:] = [d for d in dirnames if not is_ignored_dir(d)]
+        for filename in filenames:
+            if os.path.splitext(filename)[1].lower() in supported:
                 return True
     return False
 

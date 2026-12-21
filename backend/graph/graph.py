@@ -37,11 +37,41 @@ class RepositoryGraph:
         self._nodes: Dict[str, GraphNode] = {}
         self._edges: Dict[str, GraphEdge] = {}
         self._edge_lookup: Dict[tuple[str, str], List[str]] = {}
+        self._outgoing: Dict[str, List[GraphEdge]] = {}
+        self._incoming: Dict[str, List[GraphEdge]] = {}
+        self._nodes_by_rel_path: Dict[str, List[GraphNode]] = {}
+        self._nodes_by_name: Dict[str, List[GraphNode]] = {}
 
         if HAS_NETWORKX:
             self._nx_graph = nx.DiGraph()
         else:
             self._nx_graph = None
+
+    @staticmethod
+    def _norm_rel_path(relative_path: str) -> str:
+        return (relative_path or "").replace("\\", "/").strip().lstrip("/")
+
+    def _index_node(self, node: GraphNode) -> None:
+        norm_rel = self._norm_rel_path(node.relative_path)
+        if norm_rel:
+            self._nodes_by_rel_path.setdefault(norm_rel, []).append(node)
+        if node.name:
+            self._nodes_by_name.setdefault(node.name, []).append(node)
+
+    def _unindex_node(self, node: GraphNode) -> None:
+        norm_rel = self._norm_rel_path(node.relative_path)
+        if norm_rel in self._nodes_by_rel_path:
+            remaining = [n for n in self._nodes_by_rel_path[norm_rel] if n.id != node.id]
+            if remaining:
+                self._nodes_by_rel_path[norm_rel] = remaining
+            else:
+                del self._nodes_by_rel_path[norm_rel]
+        if node.name in self._nodes_by_name:
+            remaining = [n for n in self._nodes_by_name[node.name] if n.id != node.id]
+            if remaining:
+                self._nodes_by_name[node.name] = remaining
+            else:
+                del self._nodes_by_name[node.name]
 
     def add_node(self, node: GraphNode) -> None:
         """
@@ -53,7 +83,11 @@ class RepositoryGraph:
         if not isinstance(node, GraphNode):
             raise RepositoryGraphError(f"Expected GraphNode instance, got '{type(node).__name__}'")
 
+        if node.id in self._nodes:
+            self._unindex_node(self._nodes[node.id])
+
         self._nodes[node.id] = node
+        self._index_node(node)
 
         if HAS_NETWORKX:
             self._nx_graph.add_node(node.id, node=node, type=node.node_type.value if hasattr(node.node_type, "value") else str(node.node_type))
@@ -68,23 +102,26 @@ class RepositoryGraph:
         if node_id not in self._nodes:
             return
 
-        del self._nodes[node_id]
-
-        # Remove connected edges
-        edges_to_remove = [
-            edge_id
-            for edge_id, edge in self._edges.items()
-            if edge.source == node_id or edge.target == node_id
-        ]
-        for edge_id in edges_to_remove:
+        # Remove connected edges using adjacency indexes
+        connected_edge_ids = {
+            e.id for e in self._outgoing.get(node_id, [])
+        } | {
+            e.id for e in self._incoming.get(node_id, [])
+        }
+        for edge_id in connected_edge_ids:
             self.remove_edge(edge_id)
+
+        node = self._nodes.pop(node_id)
+        self._unindex_node(node)
+        self._outgoing.pop(node_id, None)
+        self._incoming.pop(node_id, None)
 
         if HAS_NETWORKX and self._nx_graph.has_node(node_id):
             self._nx_graph.remove_node(node_id)
 
     def add_edge(self, edge: GraphEdge) -> None:
         """
-        Add a directed edge to the graph. Automatically adds source and target nodes if absent.
+        Add a directed edge to the graph.
 
         Args:
             edge (GraphEdge): Edge instance to add.
@@ -97,12 +134,18 @@ class RepositoryGraph:
                 f"Cannot add edge '{edge.id}': Source '{edge.source}' or target '{edge.target}' node does not exist in graph."
             )
 
+        if edge.id in self._edges:
+            self.remove_edge(edge.id)
+
         self._edges[edge.id] = edge
         key = (edge.source, edge.target)
         if key not in self._edge_lookup:
             self._edge_lookup[key] = []
         if edge.id not in self._edge_lookup[key]:
             self._edge_lookup[key].append(edge.id)
+
+        self._outgoing.setdefault(edge.source, []).append(edge)
+        self._incoming.setdefault(edge.target, []).append(edge)
 
         if HAS_NETWORKX:
             rel_val = edge.relationship_type.value if hasattr(edge.relationship_type, "value") else str(edge.relationship_type)
@@ -118,8 +161,21 @@ class RepositoryGraph:
         if edge_id not in self._edges:
             return
 
-        edge = self._edges[edge_id]
-        del self._edges[edge_id]
+        edge = self._edges.pop(edge_id)
+
+        if edge.source in self._outgoing:
+            remaining = [e for e in self._outgoing[edge.source] if e.id != edge_id]
+            if remaining:
+                self._outgoing[edge.source] = remaining
+            else:
+                del self._outgoing[edge.source]
+
+        if edge.target in self._incoming:
+            remaining = [e for e in self._incoming[edge.target] if e.id != edge_id]
+            if remaining:
+                self._incoming[edge.target] = remaining
+            else:
+                del self._incoming[edge.target]
 
         key = (edge.source, edge.target)
         if key in self._edge_lookup and edge_id in self._edge_lookup[key]:
@@ -136,6 +192,23 @@ class RepositoryGraph:
         """Find a node by its unique ID."""
         return self._nodes.get(node_id)
 
+    def find_nodes_by_path(self, relative_path: str) -> List[GraphNode]:
+        """Find all nodes matching a normalized relative path in O(1) lookup time."""
+        norm_rel = self._norm_rel_path(relative_path)
+        return list(self._nodes_by_rel_path.get(norm_rel, []))
+
+    def find_nodes_by_name(self, name: str) -> List[GraphNode]:
+        """Find all nodes matching an exact name in O(1) lookup time."""
+        return list(self._nodes_by_name.get(name, []))
+
+    def outgoing_edges(self, node_id: str) -> List[GraphEdge]:
+        """Return all outgoing GraphEdge instances for node_id in O(degree) time."""
+        return list(self._outgoing.get(node_id, []))
+
+    def incoming_edges(self, node_id: str) -> List[GraphEdge]:
+        """Return all incoming GraphEdge instances for node_id in O(degree) time."""
+        return list(self._incoming.get(node_id, []))
+
     def find_nodes_by_type(self, node_type: Union[NodeType, str]) -> List[GraphNode]:
         """Find all nodes matching a specific NodeType."""
         target_type = node_type.value if hasattr(node_type, "value") else str(node_type)
@@ -151,29 +224,29 @@ class RepositoryGraph:
         return [node for node in self._nodes.values() if node.language.lower() == lang_lower]
 
     def neighbors(self, node_id: str) -> List[GraphNode]:
-        """Get all neighbor nodes (both incoming and outgoing)."""
+        """Get all neighbor nodes (both incoming and outgoing) in O(degree) time."""
         if node_id not in self._nodes:
             return []
-        neighbor_ids: Set[str] = set()
-        for edge in self._edges.values():
-            if edge.source == node_id:
-                neighbor_ids.add(edge.target)
-            elif edge.target == node_id:
-                neighbor_ids.add(edge.source)
+        neighbor_ids: Set[str] = {
+            edge.target for edge in self._outgoing.get(node_id, [])
+        }
+        neighbor_ids.update(
+            edge.source for edge in self._incoming.get(node_id, [])
+        )
         return [self._nodes[nid] for nid in neighbor_ids if nid in self._nodes]
 
     def outgoing(self, node_id: str) -> List[GraphNode]:
-        """Get all target nodes connected by outgoing edges from node_id."""
+        """Get all target nodes connected by outgoing edges from node_id in O(degree) time."""
         if node_id not in self._nodes:
             return []
-        target_ids = {edge.target for edge in self._edges.values() if edge.source == node_id}
+        target_ids = {edge.target for edge in self._outgoing.get(node_id, [])}
         return [self._nodes[tid] for tid in target_ids if tid in self._nodes]
 
     def incoming(self, node_id: str) -> List[GraphNode]:
-        """Get all source nodes connected by incoming edges to node_id."""
+        """Get all source nodes connected by incoming edges to node_id in O(degree) time."""
         if node_id not in self._nodes:
             return []
-        source_ids = {edge.source for edge in self._edges.values() if edge.target == node_id}
+        source_ids = {edge.source for edge in self._incoming.get(node_id, [])}
         return [self._nodes[sid] for sid in source_ids if sid in self._nodes]
 
     def contains_node(self, node_id: str) -> bool:

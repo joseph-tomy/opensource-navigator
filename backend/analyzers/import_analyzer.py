@@ -90,12 +90,13 @@ def analyze_file_imports(file_ir: FileIR) -> FileImportSummary:
     )
 
 
-def analyze(repo_ir: RepositoryIR) -> ImportAnalysisReport:
+def analyze(repo_ir: RepositoryIR, validate: bool = True) -> ImportAnalysisReport:
     """
-    Analyze all imports across a RepositoryIR.
+    Analyze all imports across a RepositoryIR in a single pass.
 
     Args:
         repo_ir (RepositoryIR): The complete repository Intermediate Representation.
+        validate (bool): Whether to validate repo_ir before analysis.
 
     Returns:
         ImportAnalysisReport: Language-agnostic import analysis metrics.
@@ -106,10 +107,11 @@ def analyze(repo_ir: RepositoryIR) -> ImportAnalysisReport:
     if not isinstance(repo_ir, RepositoryIR):
         raise ImportAnalysisError(f"Expected RepositoryIR instance, got '{type(repo_ir).__name__}'")
 
-    try:
-        validate_repository_ir(repo_ir)
-    except Exception as e:
-        raise ImportAnalysisError(f"Invalid RepositoryIR provided to Import Analyzer: {e}") from e
+    if validate:
+        try:
+            validate_repository_ir(repo_ir)
+        except Exception as e:
+            raise ImportAnalysisError(f"Invalid RepositoryIR provided to Import Analyzer: {e}") from e
 
     file_summaries: List[FileImportSummary] = []
     all_imports: List[ImportIR] = []
@@ -120,18 +122,44 @@ def analyze(repo_ir: RepositoryIR) -> ImportAnalysisReport:
     total_duplicates = 0
 
     for file_ir in repo_ir.files:
-        summary = analyze_file_imports(file_ir)
-        file_summaries.append(summary)
-
-        total_imports += summary.total_imports
-        total_duplicates += len(summary.duplicate_imports)
-
-        all_imports.extend(file_ir.imports)
+        modules_seen: set[str] = set()
+        duplicate_modules: set[str] = set()
+        unique_modules_list: List[str] = []
+        relative_count = 0
+        external_count = 0
 
         for imp in file_ir.imports:
-            module_counter[imp.module] += 1
+            mod = imp.module
+            if imp.is_relative or mod.startswith("."):
+                relative_count += 1
+            else:
+                external_count += 1
 
-        lang_counter[file_ir.language] += len(file_ir.imports)
+            if mod in modules_seen:
+                duplicate_modules.add(mod)
+            else:
+                modules_seen.add(mod)
+                unique_modules_list.append(mod)
+
+            module_counter[mod] += 1
+            all_imports.append(imp)
+
+        imp_count = len(file_ir.imports)
+        summary = FileImportSummary(
+            file_id=file_ir.id,
+            file_path=file_ir.relative_path,
+            language=file_ir.language,
+            total_imports=imp_count,
+            unique_imports=unique_modules_list,
+            duplicate_imports=sorted(list(duplicate_modules)),
+            relative_imports_count=relative_count,
+            external_imports_count=external_count,
+        )
+        file_summaries.append(summary)
+
+        total_imports += imp_count
+        total_duplicates += len(duplicate_modules)
+        lang_counter[file_ir.language] += imp_count
 
     top_modules = dict(module_counter.most_common(10))
 

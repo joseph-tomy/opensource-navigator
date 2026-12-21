@@ -5,10 +5,10 @@ FastAPI router exposing repository analysis, graph, dependency, impact, chunks, 
 """
 
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from graph.graph_serializer import graph_to_dict
-from schemas.request import IssueRequest, RepositoryRequest
+from schemas.request import IssueRequest, RepositoryRequest, SearchRequest
 from services.analysis_service import (
     AnalysisPipelineError,
     get_cached_graph,
@@ -87,6 +87,8 @@ def post_repository_graph_legacy_route(request: IssueRequest):
     try:
         result = run_repository_analysis(request.repo_path, issue_description=request.issue)
         return result.graph or {}
+    except AnalysisPipelineError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -148,18 +150,7 @@ def get_repository_code_chunks_route(id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/{id}/search")
-@router.post("/{id}/search")
-def search_repository_vector_route(
-    id: str,
-    q: Optional[str] = Query(None, description="Natural language query string"),
-    query: Optional[str] = Query(None, description="Alternative query string parameter"),
-    top_k: int = Query(5, description="Number of top similar code chunks to return"),
-):
-    """
-    Perform AI-powered vector search using FAISS and SentenceTransformers (Cosine Similarity).
-    """
-    search_term = q or query or ""
+def _execute_vector_search(id: str, search_term: str, top_k: int):
     if not search_term.strip():
         raise HTTPException(status_code=400, detail="Query parameter 'q' or 'query' must be provided.")
 
@@ -176,3 +167,38 @@ def search_repository_vector_route(
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{id}/search")
+def search_repository_vector_get_route(
+    id: str,
+    q: Optional[str] = Query(None, description="Natural language query string"),
+    query: Optional[str] = Query(None, description="Alternative query string parameter"),
+    top_k: int = Query(5, description="Number of top similar code chunks to return"),
+):
+    """
+    Perform AI-powered vector search using FAISS and SentenceTransformers (Cosine Similarity).
+    """
+    return _execute_vector_search(id, q or query or "", top_k)
+
+
+@router.post("/{id}/search")
+def search_repository_vector_post_route(
+    id: str,
+    payload: Optional[SearchRequest] = Body(None),
+    q: Optional[str] = Query(None, description="Natural language query string"),
+    query: Optional[str] = Query(None, description="Alternative query string parameter"),
+    top_k: int = Query(5, description="Number of top similar code chunks to return"),
+):
+    """
+    Perform AI-powered vector search accepting either a JSON body or query parameters.
+    """
+    search_term = ""
+    effective_top_k = top_k
+    if payload is not None:
+        search_term = payload.query or payload.q or ""
+        if payload.top_k is not None:
+            effective_top_k = payload.top_k
+    if not search_term:
+        search_term = q or query or ""
+    return _execute_vector_search(id, search_term, effective_top_k)

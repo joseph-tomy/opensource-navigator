@@ -13,16 +13,21 @@ from typing import Any, Dict, Optional
 from graph.edge import EdgeType, GraphEdge
 from graph.graph import RepositoryGraph
 from graph.node import GraphNode, NodeType
-from graph.graph_statistics import calculate_graph_statistics
+from graph.graph_statistics import GraphStatistics, calculate_graph_statistics
 
 
-def graph_to_dict(graph: RepositoryGraph, format_type: str = "standard") -> Dict[str, Any]:
+def graph_to_dict(
+    graph: RepositoryGraph,
+    format_type: str = "standard",
+    stats: Optional[GraphStatistics] = None,
+) -> Dict[str, Any]:
     """
     Export RepositoryGraph into a dictionary representation.
 
     Args:
         graph (RepositoryGraph): The graph instance to serialize.
         format_type (str): Format specification ("standard", "react_flow", or "cytoscape").
+        stats (Optional[GraphStatistics]): Precomputed graph statistics to reuse.
 
     Returns:
         Dict[str, Any]: Dictionary payload ready for JSON dumping or API responses.
@@ -88,11 +93,11 @@ def graph_to_dict(graph: RepositoryGraph, format_type: str = "standard") -> Dict
         return {"elements": {"nodes": cy_nodes, "edges": cy_edges}}
 
     else:  # Standard format
-        stats = calculate_graph_statistics(graph)
+        resolved_stats = stats if stats is not None else calculate_graph_statistics(graph)
         return {
             "nodes": [node.to_dict() for node in graph.all_nodes()],
             "edges": [edge.to_dict() for edge in graph.all_edges()],
-            "statistics": stats.to_dict(),
+            "statistics": resolved_stats.to_dict(),
         }
 
 

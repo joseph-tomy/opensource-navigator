@@ -149,12 +149,13 @@ def analyze_file_complexity(file_ir: FileIR) -> FileComplexitySummary:
     )
 
 
-def analyze(repo_ir: RepositoryIR) -> ComplexityReport:
+def analyze(repo_ir: RepositoryIR, validate: bool = True) -> ComplexityReport:
     """
     Analyze complexity across an entire RepositoryIR.
 
     Args:
         repo_ir (RepositoryIR): The complete repository Intermediate Representation.
+        validate (bool): Whether to validate repo_ir before analysis.
 
     Returns:
         ComplexityReport: Aggregate complexity metrics.
@@ -165,10 +166,11 @@ def analyze(repo_ir: RepositoryIR) -> ComplexityReport:
     if not isinstance(repo_ir, RepositoryIR):
         raise ComplexityAnalysisError(f"Expected RepositoryIR instance, got '{type(repo_ir).__name__}'")
 
-    try:
-        validate_repository_ir(repo_ir)
-    except Exception as e:
-        raise ComplexityAnalysisError(f"Invalid RepositoryIR provided to Complexity Analyzer: {e}") from e
+    if validate:
+        try:
+            validate_repository_ir(repo_ir)
+        except Exception as e:
+            raise ComplexityAnalysisError(f"Invalid RepositoryIR provided to Complexity Analyzer: {e}") from e
 
     file_summaries: List[FileComplexitySummary] = []
 

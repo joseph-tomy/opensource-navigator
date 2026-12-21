@@ -9,9 +9,12 @@ Handles dot-notation Python/Java module path resolutions to connect cross-file d
 """
 
 import hashlib
-from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 
+from analyzers.dependency_resolver import (
+    build_file_lookup_tables,
+    resolve_local_import,
+)
 from graph.edge import EdgeType, GraphEdge
 from graph.graph import RepositoryGraph
 from graph.node import GraphNode, NodeType
@@ -57,12 +60,20 @@ class GraphBuilder:
             self._graph.add_edge(edge)
             self._edge_ids.add(edge.id)
 
-    def build(self, repo_ir: RepositoryIR) -> RepositoryGraph:
+    def build(
+        self,
+        repo_ir: RepositoryIR,
+        dependency_report: Optional[Any] = None,
+        validate: bool = True,
+    ) -> RepositoryGraph:
         """
         Build a RepositoryGraph from a RepositoryIR.
 
         Args:
             repo_ir (RepositoryIR): The repository Intermediate Representation.
+            dependency_report (Optional[DependencyResolutionReport]): Pre-resolved
+                dependencies to reuse so imports are not resolved twice.
+            validate (bool): Whether to validate repo_ir before building.
 
         Returns:
             RepositoryGraph: The populated directed Repository Knowledge Graph.
@@ -73,10 +84,11 @@ class GraphBuilder:
         if not isinstance(repo_ir, RepositoryIR):
             raise GraphBuilderError(f"Expected RepositoryIR, got '{type(repo_ir).__name__}'")
 
-        try:
-            validate_repository_ir(repo_ir)
-        except Exception as e:
-            raise GraphBuilderError(f"Invalid RepositoryIR provided to GraphBuilder: {e}") from e
+        if validate:
+            try:
+                validate_repository_ir(repo_ir)
+            except Exception as e:
+                raise GraphBuilderError(f"Invalid RepositoryIR provided to GraphBuilder: {e}") from e
 
         # 1. Add Repository Root Node
         repo_node = GraphNode(
@@ -90,12 +102,16 @@ class GraphBuilder:
         )
         self._add_node_if_absent(repo_node)
 
-        # Build fast lookup tables for file resolution
-        file_map_by_rel_path: Dict[str, FileIR] = {f.relative_path: f for f in repo_ir.files}
+        # Build fast lookup tables only when no pre-resolved dependency report is passed
+        file_map_by_rel_path: Dict[str, FileIR] = {}
         file_map_by_stem: Dict[str, List[FileIR]] = {}
-        for f in repo_ir.files:
-            stem = Path(f.relative_path).stem
-            file_map_by_stem.setdefault(stem, []).append(f)
+        resolved_import_targets: Dict[str, str] = {}
+        if dependency_report is not None:
+            for dep_edge in getattr(dependency_report, "edges", []):
+                if dep_edge.dependency_type == "import_local" and getattr(dep_edge, "import_id", None):
+                    resolved_import_targets[dep_edge.import_id] = dep_edge.target_id
+        else:
+            file_map_by_rel_path, file_map_by_stem = build_file_lookup_tables(repo_ir.files)
 
         # PASS 1: Add ALL Nodes first
         for file_ir in repo_ir.files:
@@ -195,32 +211,13 @@ class GraphBuilder:
                     )
                 )
 
-                # Resolve local file target for dot-notation import strings (e.g. evaluation.metrics -> evaluation/metrics.py)
-                mod_str = imp.module.strip()
-                mod_as_path = mod_str.replace(".", "/")
-
-                possible_keys = [
-                    mod_str,
-                    mod_as_path,
-                    f"{mod_as_path}.py",
-                    f"{mod_as_path}.js",
-                    f"{mod_as_path}.ts",
-                    f"{mod_as_path}/index.js",
-                    f"{mod_as_path}/index.ts",
-                    f"{mod_as_path}/__init__.py",
-                ]
-
-                target_file_id: Optional[str] = None
-                for key in possible_keys:
-                    if key in file_map_by_rel_path:
-                        target_file_id = file_map_by_rel_path[key].id
-                        break
-
-                # Fallback: match by filename stem
-                if not target_file_id:
-                    stem = Path(mod_as_path).name
-                    if stem in file_map_by_stem:
-                        target_file_id = file_map_by_stem[stem][0].id
+                if dependency_report is not None:
+                    target_file_id = resolved_import_targets.get(imp.id)
+                else:
+                    target_file = resolve_local_import(
+                        file_ir, imp.module, file_map_by_rel_path, file_map_by_stem
+                    )
+                    target_file_id = target_file.id if target_file else None
 
                 if target_file_id and target_file_id != file_ir.id:
                     # File IMPORTS target file
@@ -312,7 +309,11 @@ class GraphBuilder:
         return self._graph
 
 
-def build_repository_graph(repo_ir: RepositoryIR) -> RepositoryGraph:
+def build_repository_graph(
+    repo_ir: RepositoryIR,
+    dependency_report: Optional[Any] = None,
+    validate: bool = True,
+) -> RepositoryGraph:
     """Helper function to build a RepositoryGraph from RepositoryIR."""
     builder = GraphBuilder()
-    return builder.build(repo_ir)
+    return builder.build(repo_ir, dependency_report=dependency_report, validate=validate)

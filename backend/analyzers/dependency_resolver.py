@@ -8,10 +8,32 @@ external dependencies, class inheritance/interface relationships, and function/m
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+import posixpath
+from typing import Dict, List, Optional, Set, Tuple
 
 from ir.models import RepositoryIR, FileIR, SymbolIR
 from ir.validators import validate_repository_ir
+
+
+_KNOWN_SOURCE_EXTS: Set[str] = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".php", ".rb"}
+
+_COMPATIBLE_EXTS_BY_LANG: Dict[str, List[str]] = {
+    "Python": [".py"],
+    "JavaScript": [".js", ".jsx", ".ts", ".tsx"],
+    "TypeScript": [".ts", ".tsx", ".js", ".jsx"],
+    "Java": [".java"],
+    "Go": [".go"],
+    "PHP": [".php"],
+    "Ruby": [".rb"],
+}
+
+_INDEX_FILENAMES_BY_EXT: Dict[str, str] = {
+    ".py": "__init__.py",
+    ".js": "index.js",
+    ".jsx": "index.jsx",
+    ".ts": "index.ts",
+    ".tsx": "index.tsx",
+}
 
 
 class DependencyResolutionError(Exception):
@@ -29,6 +51,7 @@ class DependencyEdge:
     target_id: str
     target_name: str
     dependency_type: str  # "import_local", "import_external", "inherits_class", "implements_interface", "calls_function"
+    import_id: Optional[str] = None
 
 
 @dataclass
@@ -57,12 +80,124 @@ class DependencyResolutionReport:
     file_summaries: List[FileDependencySummary] = field(default_factory=list)
 
 
-def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
+def build_file_lookup_tables(
+    files: List[FileIR],
+) -> Tuple[Dict[str, FileIR], Dict[str, List[FileIR]]]:
+    """Build normalized relative-path and filename-stem lookup tables for fast import resolution."""
+    file_by_rel_path: Dict[str, FileIR] = {}
+    file_by_stem: Dict[str, List[FileIR]] = {}
+
+    for file_ir in files:
+        norm_rel = file_ir.relative_path.replace("\\", "/")
+        file_by_rel_path[norm_rel] = file_ir
+        stem = Path(norm_rel).stem
+        file_by_stem.setdefault(stem, []).append(file_ir)
+
+    return file_by_rel_path, file_by_stem
+
+
+def _expand_path_candidates(base_path: str, compatible_exts: List[str]) -> List[str]:
+    """Expand a normalized path into exact + extension + package-index candidate paths."""
+    norm = posixpath.normpath(base_path).lstrip("/")
+    if not norm or norm == "." or norm.startswith(".."):
+        return []
+
+    candidates = [norm]
+    _, ext = posixpath.splitext(norm)
+    if ext.lower() not in _KNOWN_SOURCE_EXTS:
+        for c_ext in compatible_exts:
+            candidates.append(f"{norm}{c_ext}")
+            idx_name = _INDEX_FILENAMES_BY_EXT.get(c_ext)
+            if idx_name:
+                candidates.append(f"{norm}/{idx_name}")
+    return candidates
+
+
+def resolve_local_import(
+    source_file: FileIR,
+    module: str,
+    file_by_rel_path: Dict[str, FileIR],
+    file_by_stem: Dict[str, List[FileIR]],
+) -> Optional[FileIR]:
+    """
+    Resolve an import string to a local FileIR without cross-language stem collisions.
+
+    Handles:
+    - Exact repo-relative paths (e.g. 'php_app/Contracts.php')
+    - Relative paths from source file dir (e.g. './utils', '../js_app/api', 'Contracts.php')
+    - Slash package paths (e.g. 'go_app/models')
+    - Dot-notation module paths (e.g. 'python_app.subpkg.deep.validator', 'java_app.Repository')
+    - Language-scoped stem fallback for bare local imports (e.g. 'import utils')
+    """
+    mod_str = (module or "").strip().replace("\\", "/")
+    if not mod_str:
+        return None
+
+    source_rel = source_file.relative_path.replace("\\", "/")
+    source_dir = posixpath.dirname(source_rel)
+    compatible_exts = _COMPATIBLE_EXTS_BY_LANG.get(source_file.language, [])
+    compatible_ext_set = set(compatible_exts)
+
+    candidate_bases: List[str] = []
+
+    if mod_str.startswith("./") or mod_str.startswith("../"):
+        # Explicit relative import (JS/TS/PHP/etc.) — resolve strictly from source_dir
+        joined = posixpath.join(source_dir, mod_str) if source_dir else mod_str
+        candidate_bases.append(joined)
+    else:
+        # 1. Exact path from repo root (e.g. 'go_app/models', 'js_app/api.js')
+        candidate_bases.append(mod_str)
+
+        # 2. Relative to source file's directory (e.g. PHP 'Contracts.php', Ruby 'logger')
+        if source_dir:
+            candidate_bases.append(posixpath.join(source_dir, mod_str))
+
+        # 3. Dot-notation conversion (e.g. Python/Java 'python_app.auth', 'java_app.Repository')
+        #    ONLY when it does not already end with a known source file extension.
+        _, ext = posixpath.splitext(mod_str)
+        if "." in mod_str and ext.lower() not in _KNOWN_SOURCE_EXTS:
+            dot_as_path = mod_str.replace(".", "/")
+            candidate_bases.append(dot_as_path)
+            if source_dir:
+                candidate_bases.append(posixpath.join(source_dir, dot_as_path))
+
+    seen: Set[str] = set()
+    for base in candidate_bases:
+        for key in _expand_path_candidates(base, compatible_exts):
+            if key in seen:
+                continue
+            seen.add(key)
+            target = file_by_rel_path.get(key)
+            if target is not None:
+                return target
+
+    # Language-scoped stem fallback for bare imports (no '/', not explicit relative)
+    if "/" not in mod_str and not mod_str.startswith("."):
+        _, ext = posixpath.splitext(mod_str)
+        stem = Path(mod_str).stem if ext.lower() in _KNOWN_SOURCE_EXTS else mod_str
+        matches = file_by_stem.get(stem, [])
+        if matches:
+            same_lang_matches = [
+                f for f in matches
+                if not compatible_ext_set or f.extension.lower() in compatible_ext_set
+            ]
+            # Prefer same directory, then unique same-language match
+            for f in same_lang_matches:
+                if posixpath.dirname(f.relative_path.replace("\\", "/")) == source_dir:
+                    return f
+            if len(same_lang_matches) == 1:
+                return same_lang_matches[0]
+
+    return None
+
+
+def analyze(repo_ir: RepositoryIR, validate: bool = True) -> DependencyResolutionReport:
     """
     Resolve all relationships and dependencies across a RepositoryIR.
 
     Args:
         repo_ir (RepositoryIR): The complete repository Intermediate Representation.
+        validate (bool): Whether to validate repo_ir before resolution.
 
     Returns:
         DependencyResolutionReport: Resolved dependency edges and file summaries.
@@ -73,21 +208,16 @@ def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
     if not isinstance(repo_ir, RepositoryIR):
         raise DependencyResolutionError(f"Expected RepositoryIR instance, got '{type(repo_ir).__name__}'")
 
-    try:
-        validate_repository_ir(repo_ir)
-    except Exception as e:
-        raise DependencyResolutionError(f"Invalid RepositoryIR provided to Dependency Resolver: {e}") from e
+    if validate:
+        try:
+            validate_repository_ir(repo_ir)
+        except Exception as e:
+            raise DependencyResolutionError(f"Invalid RepositoryIR provided to Dependency Resolver: {e}") from e
 
-    # Build symbol lookup tables for fast resolution
-    file_by_rel_path: Dict[str, FileIR] = {}
-    file_by_stem: Dict[str, FileIR] = {}
+    # Build fast lookup tables for resolution
+    file_by_rel_path, file_by_stem = build_file_lookup_tables(repo_ir.files)
     symbol_by_qname: Dict[str, SymbolIR] = {}
     symbol_by_name: Dict[str, List[SymbolIR]] = {}
-
-    for file_ir in repo_ir.files:
-        file_by_rel_path[file_ir.relative_path] = file_ir
-        stem = Path(file_ir.relative_path).stem
-        file_by_stem[stem] = file_ir
 
     for sym in repo_ir.symbols:
         symbol_by_qname[sym.qualified_name] = sym
@@ -107,16 +237,10 @@ def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
         cls_deps: Set[str] = set()
         fn_deps: Set[str] = set()
 
-        # 1. Resolve Imports (Local vs External)
+        # 1. Resolve Imports (Local vs External) — single source of truth
         for imp in file_ir.imports:
             module = imp.module
-            module_stem = Path(module).stem
-
-            target_file: Optional[FileIR] = None
-            if module in file_by_rel_path:
-                target_file = file_by_rel_path[module]
-            elif module_stem in file_by_stem:
-                target_file = file_by_stem[module_stem]
+            target_file = resolve_local_import(file_ir, module, file_by_rel_path, file_by_stem)
 
             if target_file and target_file.id != file_ir.id:
                 local_deps.add(target_file.relative_path)
@@ -127,6 +251,7 @@ def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
                         target_id=target_file.id,
                         target_name=target_file.relative_path,
                         dependency_type="import_local",
+                        import_id=imp.id,
                     )
                 )
             else:
@@ -138,6 +263,7 @@ def analyze(repo_ir: RepositoryIR) -> DependencyResolutionReport:
                         target_id=f"ext:{module}",
                         target_name=module,
                         dependency_type="import_external",
+                        import_id=imp.id,
                     )
                 )
 

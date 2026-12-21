@@ -1,53 +1,65 @@
+import os
 from pathlib import Path
+from typing import Dict, List, Tuple
+
+from config import SUPPORTED_LANGUAGES, is_ignored_dir
+
+_SUPPORTED_EXTS = {ext.lower() for ext in SUPPORTED_LANGUAGES}
 
 
-def scan_repository(repo_path: str) -> dict:
+def scan_repository(repo_path: str, include_source_files: bool = False) -> dict:
     """
-    Scan a repository and collect basic statistics.
+    Scan a repository once using os.walk with ignored-directory pruning.
 
     Args:
         repo_path (str): Path to the repository.
+        include_source_files (bool): When True, also include a list of
+            (absolute_path, size_bytes) tuples for supported source files.
 
     Returns:
-        dict: Repository statistics.
+        dict: Repository statistics (and optional 'source_files').
     """
-
     repo = Path(repo_path)
 
-    # Check whether the path exists
     if not repo.exists():
         raise FileNotFoundError(f"Repository not found: {repo_path}")
 
+    resolved_root = repo.resolve()
+    extensions: Dict[str, int] = {}
+    source_files: List[Tuple[str, int]] = []
+
     report = {
-        "repository_name": repo.name,
-        "repository_path": str(repo.resolve()),
+        "repository_name": resolved_root.name,
+        "repository_path": str(resolved_root),
         "total_files": 0,
         "total_directories": 0,
         "total_size_bytes": 0,
-        "extensions": {}
+        "extensions": extensions,
     }
 
-    # Walk through every file and folder
-    for item in repo.rglob("*"):
+    for current_root, dirnames, filenames in os.walk(resolved_root):
+        # Prune ignored/hidden directories in-place so we never descend into them
+        dirnames[:] = [d for d in dirnames if not is_ignored_dir(d)]
+        report["total_directories"] += len(dirnames)
 
-        if item.is_dir():
-            report["total_directories"] += 1
-
-        elif item.is_file():
+        for filename in filenames:
+            full_path = os.path.join(current_root, filename)
+            try:
+                file_size = os.stat(full_path).st_size
+            except OSError:
+                continue
 
             report["total_files"] += 1
+            report["total_size_bytes"] += file_size
 
-            # File size
-            report["total_size_bytes"] += item.stat().st_size
+            extension = os.path.splitext(filename)[1].lower()
+            ext_key = extension if extension else "No Extension"
+            extensions[ext_key] = extensions.get(ext_key, 0) + 1
 
-            # File extension
-            extension = item.suffix.lower()
+            if include_source_files and extension in _SUPPORTED_EXTS:
+                source_files.append((full_path, file_size))
 
-            if extension == "":
-                extension = "No Extension"
-
-            report["extensions"][extension] = (
-                report["extensions"].get(extension, 0) + 1
-            )
+    if include_source_files:
+        report["source_files"] = source_files
 
     return report

@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from config import get_language_for_extension
 from ir.models import (
     CallIR,
     ClassIR,
@@ -29,19 +30,12 @@ from ir.models import (
     VariableIR,
     Visibility,
 )
-from ir.validators import validate_file_ir, validate_repository_ir
+from ir.validators import _assert_non_empty_str, validate_file_ir, validate_symbol_ir
 
 
 LANGUAGE_EXTENSION_MAP: Dict[str, str] = {
-    ".py": "Python",
-    ".java": "Java",
-    ".js": "JavaScript",
-    ".jsx": "JavaScript",
-    ".ts": "TypeScript",
-    ".tsx": "TypeScript",
-    ".go": "Go",
-    ".php": "PHP",
-    ".rb": "Ruby",
+    ext: get_language_for_extension(ext, normalize_react=True)
+    for ext in (".py", ".java", ".js", ".jsx", ".ts", ".tsx", ".go", ".php", ".rb")
 }
 
 
@@ -67,6 +61,7 @@ def convert_to_ir(
     raw_data: Dict[str, Any],
     file_path: str,
     repo_root: Optional[str] = None,
+    file_size: Optional[int] = None,
 ) -> Tuple[FileIR, List[SymbolIR]]:
     """
     Convert raw parser dictionary output into a unified FileIR instance and its SymbolIR entries.
@@ -81,7 +76,7 @@ def convert_to_ir(
     """
     path_obj = Path(file_path)
     ext = path_obj.suffix.lower()
-    language = LANGUAGE_EXTENSION_MAP.get(ext, "Unknown")
+    language = get_language_for_extension(ext, normalize_react=True)
 
     rel_path = _get_relative_path(file_path, repo_root)
     file_id = _generate_id("file", rel_path)
@@ -234,7 +229,8 @@ def convert_to_ir(
 
     # 5. Metadata
     loc = raw_data.get("metadata", {}).get("lines_of_code", 0) if isinstance(raw_data.get("metadata"), dict) else 0
-    file_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+    if file_size is None:
+        file_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
 
     metadata = MetadataIR(
         lines_of_code=loc,
@@ -264,6 +260,7 @@ def convert_repo_to_ir(
     parsed_files: List[Tuple[str, Dict[str, Any]]],
     repository_name: str,
     repository_path: str,
+    file_sizes: Optional[Dict[str, int]] = None,
 ) -> RepositoryIR:
     """
     Convert a collection of parsed file reports into a complete RepositoryIR.
@@ -272,6 +269,7 @@ def convert_repo_to_ir(
         parsed_files (List[Tuple[str, Dict[str, Any]]]): List of (file_path, raw_parser_output) tuples.
         repository_name (str): Name of the repository.
         repository_path (str): Root directory path of the repository.
+        file_sizes (Optional[Dict[str, int]]): Pre-fetched file sizes keyed by path to skip extra stat calls.
 
     Returns:
         RepositoryIR: Validated complete repository IR object.
@@ -282,7 +280,10 @@ def convert_repo_to_ir(
     language_summary: Dict[str, int] = {}
 
     for file_path, raw_report in parsed_files:
-        file_ir, symbols = convert_to_ir(raw_report, file_path, repo_root=repository_path)
+        known_size = file_sizes.get(file_path) if file_sizes else None
+        file_ir, symbols = convert_to_ir(
+            raw_report, file_path, repo_root=repository_path, file_size=known_size
+        )
         file_irs.append(file_ir)
         all_symbols.extend(symbols)
 
@@ -299,5 +300,10 @@ def convert_repo_to_ir(
         metadata=MetadataIR(language="Multi-Language"),
     )
 
-    validate_repository_ir(repo_ir)
+    # Each FileIR was already validated inside convert_to_ir; validate top-level fields & symbols only
+    _assert_non_empty_str("RepositoryIR", "id", repo_ir.id)
+    _assert_non_empty_str("RepositoryIR", "repository_name", repo_ir.repository_name, repo_ir.id)
+    _assert_non_empty_str("RepositoryIR", "repository_path", repo_ir.repository_path, repo_ir.id)
+    for symbol_ir in repo_ir.symbols:
+        validate_symbol_ir(symbol_ir)
     return repo_ir
